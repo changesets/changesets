@@ -38,6 +38,9 @@ const getAllDependencies = (
   return allDependencies;
 };
 
+// e.g. `"foo": "npm:@scope/bar@^1.0.0"` is a dependency on `@scope/bar`
+const npmAliasRegex = /^npm:((?:@[^/]+\/)?[^@]+)@(.+)$/;
+
 const isProtocolRange = (range: string) => range.includes(":");
 
 const getValidRange = (potentialRange: string) => {
@@ -97,13 +100,15 @@ export function getDependencyGraph(
       ignoreDevDependencies,
     );
 
-    // eslint-disable-next-line prefer-const
     for (let [depName, depRange] of allDependencies) {
+      const rawDepRange = depRange;
+      const alias = npmAliasRegex.exec(depRange);
+      if (alias) [, depName, depRange] = alias;
+
       const match = packagesByName[depName];
       if (!match) continue;
 
       const expected = match.packageJson.version;
-      const rawDepRange = depRange;
       const usesWorkspaceRange = depRange.startsWith("workspace:");
 
       if (usesWorkspaceRange) {

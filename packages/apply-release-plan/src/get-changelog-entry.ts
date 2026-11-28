@@ -4,7 +4,11 @@ import type {
   NewChangesetWithCommit,
 } from "@changesets/types";
 import validRange from "semver/ranges/valid.js";
-import { capitalize, shouldUpdateDependencyBasedOnConfig } from "./utils.ts";
+import {
+  capitalize,
+  findDependency,
+  shouldUpdateDependencyBasedOnConfig,
+} from "./utils.ts";
 
 type ChangelogLines = {
   major: Array<Promise<string>>;
@@ -55,9 +59,14 @@ export async function getChangelogEntry(
     }
   });
   const dependentReleases = releases.filter((rel) => {
-    const dependencyVersionRange = release.packageJson.dependencies?.[rel.name];
-    const peerDependencyVersionRange =
-      release.packageJson.peerDependencies?.[rel.name];
+    const dependencyVersionRange = findDependency(
+      release.packageJson.dependencies,
+      rel.name,
+    )?.versionRange;
+    const peerDependencyVersionRange = findDependency(
+      release.packageJson.peerDependencies,
+      rel.name,
+    )?.versionRange;
 
     const versionRange = dependencyVersionRange || peerDependencyVersionRange;
     const usesWorkspaceRange = versionRange?.startsWith("workspace:");

@@ -990,6 +990,29 @@ describe("assembleReleasePlan", () => {
     });
   });
 
+  describe("npm aliases", () => {
+    it("should bump packages that depend on an aliased package", () => {
+      setup.updateDependency("pkg-b", "pkg-a-alias", "npm:pkg-a@^1.0.0");
+      setup.addChangeset({
+        id: "big-cats-delight",
+        releases: [{ name: "pkg-a", type: "major" }],
+      });
+
+      const { releases } = assembleReleasePlan(
+        setup.changesets,
+        setup.packages,
+        defaultConfig,
+        undefined,
+      );
+
+      expect(releases.length).toEqual(2);
+      expect(releases[0].name).toEqual("pkg-a");
+      expect(releases[0].newVersion).toEqual("2.0.0");
+      expect(releases[1].name).toEqual("pkg-b");
+      expect(releases[1].newVersion).toEqual("1.0.1");
+    });
+  });
+
   describe("bumpVersionsWithWorkspaceProtocolOnly", () => {
     it("should only bump packages with workspace protocol", () => {
       setup.updateDependency("pkg-b", "pkg-a", "^1.0.0");

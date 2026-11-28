@@ -403,6 +403,63 @@ describe("apply release plan", () => {
       });
     });
 
+    it("should update npm alias ranges", async () => {
+      const releasePlan = new FakeReleasePlan(
+        [
+          {
+            id: "some-id",
+            releases: [{ name: "pkg-b", type: "minor" }],
+            summary: "a very useful summary",
+          },
+        ],
+        [
+          {
+            changesets: ["some-id"],
+            name: "pkg-b",
+            newVersion: "1.1.0",
+            oldVersion: "1.0.0",
+            type: "minor",
+          },
+        ],
+      );
+      const { changedFiles } = await testSetup(
+        {
+          "package.json": JSON.stringify({
+            private: true,
+            workspaces: ["packages/*"],
+          }),
+          "package-lock.json": "",
+          "packages/pkg-a/package.json": JSON.stringify({
+            name: "pkg-a",
+            version: "1.0.0",
+            dependencies: {
+              "pkg-b-alias": "npm:pkg-b@^1.0.0",
+            },
+          }),
+          "packages/pkg-b/package.json": JSON.stringify({
+            name: "pkg-b",
+            version: "1.0.0",
+          }),
+        },
+        releasePlan.getReleasePlan(),
+        releasePlan.config,
+      );
+      const pkgPath = changedFiles.find((a) =>
+        a.endsWith(`pkg-a${path.sep}package.json`),
+      );
+
+      if (!pkgPath) throw new Error(`could not find an updated package json`);
+      const pkgJSON = await readJson(pkgPath);
+
+      expect(pkgJSON).toEqual({
+        name: "pkg-a",
+        version: "1.1.0",
+        dependencies: {
+          "pkg-b-alias": "npm:pkg-b@^1.1.0",
+        },
+      });
+    });
+
     test.each([
       [">=1.0.0 <2.0.0", "1.0.0", "2.0.0", "major", ">=2.0.0 <3.0.0"],
       // Preserve the original comparator order to minimize the manifest diff.
@@ -2745,6 +2802,74 @@ describe("apply release plan", () => {
         - Hey, let's have fun with testing!
         - Updated dependencies
           - pkg-a@1.0.4"
+      `);
+    });
+
+    it("should add an updated dependencies line for npm aliased dependencies", async () => {
+      const { changedFiles } = await testSetup(
+        {
+          "package.json": JSON.stringify({
+            private: true,
+            workspaces: ["packages/*"],
+          }),
+          "package-lock.json": "",
+          "packages/pkg-a/package.json": JSON.stringify({
+            name: "pkg-a",
+            version: "1.0.3",
+            dependencies: {
+              "pkg-b-alias": "npm:pkg-b@~1.2.0",
+            },
+          }),
+          "packages/pkg-b/package.json": JSON.stringify({
+            name: "pkg-b",
+            version: "1.2.0",
+          }),
+        },
+        {
+          changesets: [
+            {
+              id: "quick-lions-devour",
+              summary: "Hey, let's have fun with testing!",
+              releases: [{ name: "pkg-b", type: "minor" }],
+            },
+          ],
+          releases: [
+            {
+              name: "pkg-a",
+              type: "patch",
+              oldVersion: "1.0.3",
+              newVersion: "1.0.4",
+              changesets: [],
+            },
+            {
+              name: "pkg-b",
+              type: "minor",
+              oldVersion: "1.2.0",
+              newVersion: "1.3.0",
+              changesets: ["quick-lions-devour"],
+            },
+          ],
+          preState: undefined,
+        },
+        { ...defaultConfig, changelog: [changesetsCliChangelogPath, null] },
+      );
+
+      const readmePath = changedFiles.find((a) =>
+        a.endsWith(`pkg-a${path.sep}CHANGELOG.md`),
+      );
+
+      if (!readmePath) throw new Error(`could not find an updated changelog`);
+      const readme = await fs.readFile(readmePath, "utf-8");
+
+      expect(readme.trim()).toMatchInlineSnapshot(`
+        "# pkg-a
+
+        ## 1.0.4
+
+        ### Patch Changes
+
+        - Updated dependencies
+          - pkg-b@1.3.0"
       `);
     });
 
