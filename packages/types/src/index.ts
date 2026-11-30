@@ -55,14 +55,16 @@ export type ComprehensiveRelease =
   | ComprehensivePatchRelease
   | ComprehensiveNoneRelease;
 
-export type Changeset = {
+export type ChangesetMeta = Record<string, unknown>;
+
+export type NewChangeset = {
+  id: string;
   summary: string;
   releases: Array<Release>;
+  metadata?: ChangesetMeta;
 };
 
-export type NewChangeset = Changeset & {
-  id: string;
-};
+export type Changeset = Omit<NewChangeset, "id">;
 
 export type ReleasePlan = {
   changesets: NewChangeset[];
@@ -112,6 +114,8 @@ export type Config = {
   format: "auto" | "prettier" | "oxfmt" | "deno" | "biome" | "dprint" | false;
   /** Features enabled for Private packages */
   privatePackages: PrivatePackages;
+  /** Stage packages for approval instead of publishing them immediately. */
+  stagedPublishing?: boolean;
   /** The minimum bump type to trigger automatic update of internal dependencies that are part of the same release */
   updateInternalDependencies: "patch" | "minor";
   ignore: ReadonlyArray<string>;
@@ -145,6 +149,8 @@ export type WrittenConfig = {
         version?: boolean;
         tag?: boolean;
       };
+  /** Stage packages for approval instead of publishing them immediately. */
+  stagedPublishing?: boolean;
   /** The minimum bump type to trigger automatic update of internal dependencies that are part of the same release */
   updateInternalDependencies?: "patch" | "minor";
   ignore?: ReadonlyArray<string>;
