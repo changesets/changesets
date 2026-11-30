@@ -60,7 +60,6 @@ export function syncCodeGroups() {
 }
 
 function getKeyFromLabels(labels: NodeListOf<HTMLLabelElement>) {
-  // oxlint-disable-next-line typescript/require-array-sort-compare
   const id = Array.from(labels, (l) => l.dataset.title)
     // oxlint-disable-next-line unicorn/no-array-sort
     .sort((a, b) => a!.localeCompare(b!))
