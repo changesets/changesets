@@ -1,6 +1,7 @@
 {
   "extends": "@tsconfig/node22/tsconfig.json",
   "compilerOptions": {
+    "composite": true,
     "declarationMap": true,
     "allowImportingTsExtensions": true,
     "erasableSyntaxOnly": true,
@@ -10,9 +11,9 @@
     "lib": [
       "ES2024",
       "ES2025.Promise",
-      "ESNext.Array",
       "ES2025.Collection",
-      "ES2025.Iterator"
+      "ES2025.Iterator",
+      "ESNext.Array"
     ],
     "types": ["node"]
   },

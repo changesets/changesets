@@ -14,7 +14,11 @@ export const baseConfig = defineConfig({
   },
 
   sourcemap: !isCi,
-  dts: { enabled: true, generator: "tsrs", sourcemap: !isCi },
+  dts: {
+    enabled: true,
+    generator: "tsrs",
+    sourcemap: !isCi,
+  },
   format: "esm",
   minify: "dce-only",
   platform: "node",
