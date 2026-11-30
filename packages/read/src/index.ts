@@ -17,9 +17,11 @@ async function filterChangesetsSinceRef(
     cwd: changesetBase,
     ref: sinceRef,
   });
-  const newHashes = newChangesets.map((c) => c.replace(/^.*\.changeset\//, ""));
+  const newHashes = new Set(
+    newChangesets.map((c) => c.replace(/^.*\.changeset\//, "")),
+  );
 
-  return changesets.filter((dir) => newHashes.includes(dir));
+  return changesets.filter((dir) => newHashes.has(dir));
 }
 
 export async function readChangesets(

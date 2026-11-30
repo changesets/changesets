@@ -292,9 +292,9 @@ ${c.gray(patchBumpedPackages.join(", "))}
       }
     } catch {
       summary = await cli.askQuestion(
-        `${c.red(
+        c.red(
           "An error happened using external editor. Please type your summary here:",
-        )}`,
+        ),
         { notEmpty: true },
       );
     }

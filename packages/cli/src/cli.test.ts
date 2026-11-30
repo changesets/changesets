@@ -320,7 +320,7 @@ const tests: CommandTest[] = [
 for (const { command, fn, cases } of tests) {
   describe(`changeset ${command}`, () => {
     for (const { args, options, env } of cases) {
-      test(`${args.join(" ") || "<no args>"}`, async () => {
+      test(args.join(" ") || "<no args>", async () => {
         vi.clearAllMocks();
         if (env) {
           for (const [name, value] of Object.entries(env)) {

@@ -16,7 +16,7 @@ for (const blogFileName of await fs.readdir(blogDir)) {
 
   const blogOgOutFile = path.join(
     blogOgOutDir,
-    `${blogFileName.replace(/\.md$/, ".png")}`,
+    blogFileName.replace(/\.md$/, ".png"),
   );
   if (fss.existsSync(blogOgOutFile) && !process.argv.includes("--force")) {
     console.log(`Skipping existing: ${blogOgOutFile}`);
