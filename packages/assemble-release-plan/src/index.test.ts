@@ -1261,11 +1261,9 @@ describe("dependent bumping", () => {
 
     // The dependent got bumped (or not) as expected.
     const dependent = releases.find((r) => r.name === "pkg-a");
-    if (c.expected === BASE_VERSION) {
-      expect(dependent?.newVersion).toBeOneOf(["1.0.0", undefined]);
-    } else {
-      expect(dependent?.newVersion).toEqual(c.expected);
-    }
+    const expectedVersions =
+      c.expected === BASE_VERSION ? [BASE_VERSION, undefined] : [c.expected];
+    expect(dependent?.newVersion).toBeOneOf(expectedVersions);
   }
 
   // ---- Suite builder ----
