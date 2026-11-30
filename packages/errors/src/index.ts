@@ -27,6 +27,7 @@ export class PreEnterButInPreModeError extends Error {
 }
 
 export class InternalError extends Error {
+  // oxlint-disable-next-line no-useless-constructor
   constructor(message: string) {
     super(message);
   }

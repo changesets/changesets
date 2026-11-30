@@ -194,7 +194,7 @@ function execTty(
 ): Promise<ExecResult> {
   return new Promise((resolve, reject) => {
     if (options.signal?.aborted) {
-      // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
+      // oxlint-disable-next-line typescript/prefer-promise-reject-errors
       reject(options.signal.reason);
       return;
     }
@@ -234,7 +234,7 @@ function execTty(
     const abort = () => {
       cleanup();
       child.kill();
-      // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
+      // oxlint-disable-next-line typescript/prefer-promise-reject-errors
       reject(options.signal?.reason);
     };
 

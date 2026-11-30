@@ -200,6 +200,7 @@ export async function createChangeset(
       // of packages.
       const pkgJson = pkgJsonsByName.get(pkgName)!;
 
+      // oxlint-disable-next-line no-await-in-loop
       const shouldReleaseFirstMajor = await confirmMajorRelease(pkgJson);
       if (shouldReleaseFirstMajor) {
         pkgsLeftToGetBumpTypeFor.delete(pkgName);

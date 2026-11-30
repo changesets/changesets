@@ -319,20 +319,22 @@ const tests: CommandTest[] = [
 
 for (const { command, fn, cases } of tests) {
   describe(`changeset ${command}`, () => {
-    for (const { args, options, env } of cases) {
-      test(args.join(" ") || "<no args>", async () => {
-        vi.clearAllMocks();
-        if (env) {
-          for (const [name, value] of Object.entries(env)) {
-            vi.stubEnv(name, value);
-          }
+    const rows = cases.map((entry) => ({
+      ...entry,
+      title: entry.args.join(" ") || "<no args>",
+    }));
+    test.each(rows)("$title", async ({ args, options, env }) => {
+      vi.clearAllMocks();
+      if (env) {
+        for (const [name, value] of Object.entries(env)) {
+          vi.stubEnv(name, value);
         }
-        cli.parse(["node", "changeset", command, ...args], { run: false });
-        await cli.runMatchedCommand();
+      }
+      cli.parse(["node", "changeset", command, ...args], { run: false });
+      await cli.runMatchedCommand();
 
-        expect(fn).toHaveBeenCalledTimes(1);
-        expect(fn).toHaveBeenCalledWith(options);
-      });
-    }
+      expect(fn).toHaveBeenCalledTimes(1);
+      expect(fn).toHaveBeenCalledWith(options);
+    });
   });
 }

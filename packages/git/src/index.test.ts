@@ -26,6 +26,31 @@ async function getCommitCount(cwd: string) {
   return parseInt(cmd.stdout.toString(), 10);
 }
 
+/**
+ * Creates a number of empty commits; this is useful to ensure
+ * that a particular commit doesn't make it into a shallow clone.
+ */
+async function createDummyCommits(count: number, cwd: string) {
+  for (let i = 0; i < count; i++) {
+    // oxlint-disable-next-line no-await-in-loop
+    await commit("dummy commit", cwd);
+  }
+}
+
+async function addFileAndCommit(file: string, cwd: string) {
+  await add(file, cwd);
+  await commit(`add file ${file}`, cwd);
+  const commitSha = await getCurrentCommitId({ cwd });
+  return commitSha;
+}
+
+async function renameFileAndCommit(fileA: string, fileB: string, cwd: string) {
+  await fs.rename(path.join(cwd, fileA), path.join(cwd, fileB));
+  await add(fileA, cwd);
+  await add(fileB, cwd);
+  await commit(`rename file ${fileA} to ${fileB}`, cwd);
+}
+
 describe("git", { tags: ["slow"] }, () => {
   describe("getDivergedCommit", () => {
     it("should return same commit when branches have not diverged", async () => {
@@ -294,34 +319,6 @@ describe("git", { tags: ["slow"] }, () => {
       // check that the deepens the clone but doesn't need to *fully* unshallow
       // the clone.
       const shallowCloneDeepeningAmount = 50;
-
-      /**
-       * Creates a number of empty commits; this is useful to ensure
-       * that a particular commit doesn't make it into a shallow clone.
-       */
-      async function createDummyCommits(count: number, cwd: string) {
-        for (let i = 0; i < count; i++) {
-          await commit("dummy commit", cwd);
-        }
-      }
-
-      async function addFileAndCommit(file: string, cwd: string) {
-        await add(file, cwd);
-        await commit(`add file ${file}`, cwd);
-        const commitSha = await getCurrentCommitId({ cwd });
-        return commitSha;
-      }
-
-      async function renameFileAndCommit(
-        fileA: string,
-        fileB: string,
-        cwd: string,
-      ) {
-        await fs.rename(path.join(cwd, fileA), path.join(cwd, fileB));
-        await add(fileA, cwd);
-        await add(fileB, cwd);
-        await commit(`rename file ${fileA} to ${fileB}`, cwd);
-      }
 
       it("reads the SHA of a file-add without deepening if commit already included in the shallow clone", async () => {
         const cwd = await gitdir({

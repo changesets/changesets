@@ -11,7 +11,7 @@ import { stripVTControlCharacters } from "node:util";
 import { createGzip } from "node:zlib";
 import { tagExists } from "@changesets/git";
 import { packTar, type TarSource } from "modern-tar/fs";
-import { exec } from "tinyexec";
+import { exec, type Options as ExecOptions } from "tinyexec";
 import { describe, expect, it } from "vitest";
 import {
   createPkgAFixture,
@@ -289,13 +289,13 @@ function sanitizePublishLog(message: unknown, registryUrl: string) {
       .replace(
         // Strip OSC sequences first because stripVTControlCharacters removes
         // their introducer but leaves the title and terminator behind.
-        // eslint-disable-next-line no-control-regex -- OSC sequences are delimited by ESC and BEL control characters.
+        // oxlint-disable-next-line no-control-regex
         /\u001B\](?:[^\u0007\u001B]|\u001B(?!\\))*(?:\u0007|\u001B\\)/g,
         "",
       )
       .replace(
         // Drop transient terminal content that is erased by the next redraw.
-        // eslint-disable-next-line no-control-regex -- CSI sequences are delimited by ESC control characters.
+        // oxlint-disable-next-line no-control-regex
         /(^|\u001B\[1G\u001B\[0[JK])[^\r\n]*(?=\u001B\[1G\u001B\[0[JK])/gm,
         "$1",
       ),
@@ -614,7 +614,7 @@ async function seedPackage(
 function execChild(
   command: Parameters<typeof exec>[0],
   args?: Parameters<typeof exec>[1],
-  options?: Omit<Parameters<typeof exec>[2], "persist">,
+  options?: Partial<Omit<ExecOptions, "persist">>,
 ) {
   const child = exec(command, args, {
     ...options,
@@ -1461,7 +1461,11 @@ describe("Publish command e2e", () => {
           .soft(requests.slice(0, 2).map((request) => request.statusCode))
           .toEqual([409, 201]);
         expect
-          .soft(requests.map((request) => request.statusCode).sort())
+          .soft(
+            requests
+              .map((request) => request.statusCode)
+              .toSorted((a, b) => (a ?? Infinity) - (b ?? Infinity)),
+          )
           .toEqual([201, 201, 409, 409]);
         expect.soft(requests).toHaveLength(4);
         for (const name of duplicates) {

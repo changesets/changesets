@@ -32,6 +32,6 @@ export default createContentLoader("blog/*.md", {
           },
         };
       })
-      .sort((a, b) => b.date.time - a.date.time);
+      .toSorted((a, b) => b.date.time - a.date.time);
   },
 });

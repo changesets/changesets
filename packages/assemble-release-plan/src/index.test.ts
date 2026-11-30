@@ -1316,10 +1316,10 @@ describe("dependent bumping", () => {
     const cases = applyOverrides(casesFromTable(baseExpectations), overrides);
     const widths = fieldWidths(cases);
 
-    // eslint-disable-next-line vitest/valid-title
+    // oxlint-disable-next-line vitest/valid-title
     describe(name, () => {
       for (const testCase of cases) {
-        // eslint-disable-next-line vitest/valid-title, vitest/expect-expect
+        // oxlint-disable-next-line vitest/valid-title, vitest/expect-expect
         it(caseTitle(testCase, widths), () => {
           runCase(testCase, mergedConfig, renderRange);
         });

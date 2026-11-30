@@ -96,6 +96,7 @@ async function migratePreState(
       const oldPath = path.resolve(rootDir, ".changeset", `${changeset}.md`);
       const newPath = path.resolve(preChangesetsDir, `${changeset}.md`);
       try {
+        // oxlint-disable-next-line no-await-in-loop
         await fs.rename(oldPath, newPath);
       } catch {
         // Best-effort only. It's possible for "changesets" to refer to a non-existing
