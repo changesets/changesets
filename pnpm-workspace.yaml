@@ -22,10 +22,12 @@ minimumReleaseAgeExclude:
   - "@pnpm/pnpr.linux-x64@0.1.0-alpha.22"
   - "@pnpm/pnpr.win32-arm64@0.1.0-alpha.22"
   - "@pnpm/pnpr.win32-x64@0.1.0-alpha.22"
+  - vite@8.4.0
 
 overrides:
   "vitepress>@docsearch/js": "-"
   "vitepress>@docsearch/sidepanel-js": "-"
+  vite: 8.4.0
 
 shellEmulator: true
 
@@ -35,3 +37,4 @@ verifyDepsBeforeRun: warn
 trustPolicy: no-downgrade
 trustPolicyExclude:
   - pnpm@10.34.5
+  - tsrs
