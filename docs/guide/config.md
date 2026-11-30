@@ -12,6 +12,7 @@ Changesets keeps its configuration in `.changeset/config.json`. The default conf
   "baseBranch": "main",
   "changedFilePatterns": ["**"],
   "format": "auto",
+  "stagedPublishing": false,
   "privatePackages": { "version": false, "tag": false },
   "updateInternalDependencies": "patch",
   "ignore": [],
@@ -131,6 +132,8 @@ Example:
   "changedFilePatterns": ["src/**", "lib/**"]
 }
 ```
+
+Patterns are matched against file paths relative to each package's directory, not the repository root. In the example above, a change to `packages/foo/src/index.ts` matches `src/**` for the package in `packages/foo`.
 
 ## format
 
@@ -282,3 +285,12 @@ Add dependent packages to the release (if they are not already a part of it) wit
 - **Default:** `false`
 
 When set to `true`, Changesets will only bump peer dependents when `peerDependencies` are leaving the range.
+
+## `stagedPublishing`
+
+- **Type:** `boolean`
+- **Default:** `false`
+
+When enabled, `changeset publish` stages package versions for later
+approval instead of publishing them immediately. It can be overridden per
+invocation with `--stage` or `--no-stage`.

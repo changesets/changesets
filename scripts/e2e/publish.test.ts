@@ -14,7 +14,6 @@ import { packTar, type TarSource } from "modern-tar/fs";
 import { exec } from "tinyexec";
 import { describe, expect, it } from "vitest";
 import {
-  AbortableAsyncDisposableStack,
   createPkgAFixture,
   createTempDir,
   getFreePort,
@@ -35,6 +34,7 @@ type RegistryRequestRecord = {
   authorization?: string;
   otpCode?: string;
   statusCode?: number;
+  stageId?: string;
 };
 
 type PackageAuthRequirement = {
@@ -57,7 +57,7 @@ type RegistryProxyConfig = {
 
 type SeedPackageState = {
   tags: Record<string, string>;
-  versions: string[];
+  versions: (string | { version: string; staged: true })[];
 };
 
 type SeedRegistryState = Record<string, SeedPackageState>;
@@ -190,6 +190,9 @@ async function recordRequestBody(
 }
 
 async function writeResponse(res: http.ServerResponse, response: Response) {
+  if (res.destroyed || res.writableEnded || res.socket?.destroyed) {
+    return;
+  }
   const headers: http.OutgoingHttpHeaders = {};
   response.headers.forEach((value, key) => {
     headers[key] = value;
@@ -209,11 +212,34 @@ function createWebServer(handler: (request: Request) => Promise<Response>) {
     void (async () => {
       try {
         await writeResponse(res, await handler(await createWebRequest(req)));
-      } catch {
-        await writeResponse(
-          res,
-          Response.json({ error: "Internal Server Error" }, { status: 500 }),
-        );
+      } catch (error) {
+        // Clients can disconnect while the response body is still streaming.
+        if (
+          error instanceof Error &&
+          "code" in error &&
+          error.code === "ERR_STREAM_PREMATURE_CLOSE"
+        ) {
+          res.destroy();
+          return;
+        }
+        try {
+          if (!res.headersSent) {
+            await writeResponse(
+              res,
+              Response.json(
+                { error: "Internal Server Error" },
+                { status: 500 },
+              ),
+            );
+          } else if (!res.writableFinished) {
+            res.destroy();
+          }
+        } catch {
+          // A failed error response must not replace the original failure.
+          res.destroy();
+        }
+        // Vitest reports unexpected server failures as unhandled rejections.
+        throw error;
       }
     })();
   });
@@ -347,31 +373,34 @@ async function fetchPackument(registry: TestRegistry, packageName: string) {
   return response.json();
 }
 
-async function waitForRegistry(url: string) {
+async function waitForRegistry(url: string, signal: AbortSignal) {
   let lastError: unknown;
   for (let attempt = 0; attempt < 50; attempt++) {
+    signal.throwIfAborted();
     try {
       const response = await fetch(url, {
         method: "HEAD",
-        signal: AbortSignal.timeout(250),
+        signal: AbortSignal.any([signal, AbortSignal.timeout(250)]),
       });
       if (response.status < 500) return;
     } catch (error) {
+      signal.throwIfAborted();
       lastError = error;
     }
-    await setTimeout(100);
+    await setTimeout(100, undefined, { signal });
   }
   throw new Error(`Timed out waiting for pnpr at ${url}`, {
     cause: lastError,
   });
 }
 
-async function createPnprUser(pnprUrl: string) {
+async function createPnprUser(pnprUrl: string, signal: AbortSignal) {
   const username = `test-${randomUUID()}`;
   const response = await fetch(
-    new URL(`-/user/org.couchdb.user:${username}`, pnprUrl),
+    new URL(`/-/user/org.couchdb.user:${username}`, pnprUrl),
     {
       method: "PUT",
+      signal,
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         _id: `org.couchdb.user:${username}`,
@@ -469,12 +498,14 @@ async function createPackedDir(cwd: string, packages: PackedPackage[]) {
   return packedDir;
 }
 
-async function publishSeedPackage(
+async function seedPackageVersion(
   pnprUrl: string,
   pnprToken: string,
   packageName: string,
   version: string,
   tags: string[],
+  staged = false,
+  signal?: AbortSignal,
 ) {
   const manifest = {
     name: packageName,
@@ -491,11 +522,20 @@ async function publishSeedPackage(
     },
     { path: "package/index.js", content: "export default 1;\n" },
   ]);
-  const filename = getPackageTarballFilename(packageName, version);
+  const filename = getPackageTarballFilename(
+    packageName.split("/").at(-1)!,
+    version,
+  );
   const response = await fetch(
-    new URL(encodeURIComponent(packageName), pnprUrl),
+    new URL(
+      staged
+        ? `-/stage/package/${encodeURIComponent(packageName)}`
+        : encodeURIComponent(packageName),
+      pnprUrl,
+    ),
     {
-      method: "PUT",
+      method: staged ? "POST" : "PUT",
+      signal,
       headers: {
         authorization: `Bearer ${pnprToken}`,
         "content-type": "application/json",
@@ -541,8 +581,12 @@ async function seedPackage(
   pnprToken: string,
   packageName: string,
   state: SeedPackageState,
+  signal?: AbortSignal,
 ) {
-  const versionSet = new Set(state.versions);
+  const versions = state.versions.map((version) =>
+    typeof version === "string" ? { version, staged: false } : version,
+  );
+  const versionSet = new Set(versions.map(({ version }) => version));
   for (const [tag, version] of Object.entries(state.tags)) {
     if (!versionSet.has(version)) {
       throw new Error(
@@ -551,11 +595,19 @@ async function seedPackage(
     }
   }
 
-  for (const version of state.versions) {
+  for (const { version, staged } of versions) {
     const tags = Object.entries(state.tags)
       .filter(([, taggedVersion]) => taggedVersion === version)
       .map(([tag]) => tag);
-    await publishSeedPackage(pnprUrl, pnprToken, packageName, version, tags);
+    await seedPackageVersion(
+      pnprUrl,
+      pnprToken,
+      packageName,
+      version,
+      tags,
+      staged,
+      signal,
+    );
   }
 }
 
@@ -652,11 +704,15 @@ function execChild(
   };
 }
 
-async function createPnprRegistry() {
+async function createPnprRegistry(signal: AbortSignal) {
+  signal.throwIfAborted();
   await using stack = new AsyncDisposableStack();
   const root = stack.use(await createTempDir("changesets-pnpr-"));
   const storage = path.join(root.path, "storage");
   const config = path.join(root.path, "pnpr.yaml");
+  const registries = path.join(root.path, "registries.yaml");
+  const grants = path.join(root.path, "grants.yaml");
+  const pnprBin = path.join(e2ePackageRoot, "node_modules", ".bin", "pnpr");
   // pnpr accepts `--listen 127.0.0.1:0`, but it currently doesn't expose the
   // actual bound port to the parent process, and its default/public tarball
   // URLs are derived from the configured address (`:0`) rather than the bound
@@ -670,33 +726,53 @@ async function createPnprRegistry() {
 storage: ${JSON.stringify(storage)}
 secret: changesets-test-secret-key-32-bytes
 auth:
-  htpasswd:
-    max_users: 100
-registries:
-  local:
-    type: hosted
-    access: $all
-    packages:
-      "**":
-        access: $all
-        publish: $authenticated
-        unpublish: $authenticated
-  main:
-    type: router
-    sources: [local]
-defaultRegistry: main
-web:
-  enable: false
+  users:
+    maxUsers: 100
+ui:
+  enabled: false
 log:
-  type: stdout
   format: pretty
   level: error
 `.trimStart(),
   );
+  await fs.writeFile(
+    registries,
+    `
+registries:
+  local:
+    type: hosted
+  main:
+    type: router
+    sources: [local]
+defaultRegistry: main
+`.trimStart(),
+  );
+  await fs.writeFile(
+    grants,
+    `
+grants:
+  local:
+    registries: [local]
+    subjects:
+      $all: [read]
+      $authenticated: [publish, annotate, delete]
+`.trimStart(),
+  );
+  await exec(
+    pnprBin,
+    ["--config", config, "registries", "import", registries],
+    {
+      throwOnError: true,
+    },
+  );
+  await exec(pnprBin, ["--config", config, "grants", "import", grants], {
+    throwOnError: true,
+  });
 
+  signal.throwIfAborted();
   const execResult = stack.use(
     execChild(
-      path.join(e2ePackageRoot, "node_modules", ".bin", "pnpr"),
+      pnprBin,
       [
         "--config",
         config,
@@ -746,18 +822,24 @@ log:
     rejectStartupOnExit(pnprProcess.exitCode, pnprProcess.signalCode);
   }
 
+  const readiness = new AbortController();
   try {
-    await Promise.race([waitForRegistry(url), startupFailure.promise]);
+    await Promise.race([
+      waitForRegistry(url, AbortSignal.any([signal, readiness.signal])),
+      startupFailure.promise,
+    ]);
   } finally {
+    readiness.abort();
     pnprProcess.removeListener("error", rejectStartupOnError);
     pnprProcess.removeListener("exit", rejectStartupOnExit);
     pnprStdout.removeListener("data", collectOutput);
     pnprStderr.removeListener("data", collectOutput);
   }
 
+  signal.throwIfAborted();
   const cleanup = stack.move();
   return {
-    url,
+    url: new URL("npm/", url).href,
     async [Symbol.asyncDispose]() {
       await cleanup[Symbol.asyncDispose]();
     },
@@ -767,7 +849,7 @@ log:
 async function fetchPnpr(pnprUrl: string, request: Request): Promise<Response> {
   const requestUrl = new URL(request.url);
   const upstream = new URL(
-    `${requestUrl.pathname}${requestUrl.search}`,
+    `${requestUrl.pathname.slice(1)}${requestUrl.search}`,
     pnprUrl,
   );
   const headers = new Headers(request.headers);
@@ -882,6 +964,22 @@ async function createAuthProxy(
 
     const response = await fetchPnpr(pnprUrl, webRequest);
     request.statusCode = response.status;
+    if (
+      response.ok &&
+      request.method === "POST" &&
+      pathname.startsWith("/-/stage/package/")
+    ) {
+      const body: unknown = await response.clone().json();
+      if (
+        !body ||
+        typeof body !== "object" ||
+        !("stageId" in body) ||
+        typeof body.stageId !== "string"
+      ) {
+        throw new Error("Expected pnpr to return a stage ID");
+      }
+      request.stageId = body.stageId;
+    }
     return response;
   });
 
@@ -911,22 +1009,26 @@ async function createAuthProxy(
   };
 }
 
-async function createTestRegistry(options?: {
+async function createTestRegistry({
+  auth,
+  middleware,
+  packages = {},
+  signal,
+}: {
   auth?: AuthProxyConfig;
   middleware?: RegistryProxyConfig["middleware"];
   packages?: SeedRegistryState;
+  signal: AbortSignal;
 }): Promise<TestRegistry> {
   await using stack = new AsyncDisposableStack();
-  const pnpr = stack.use(await createPnprRegistry());
-  const pnprToken = await createPnprUser(pnpr.url);
-  for (const [packageName, state] of Object.entries(options?.packages ?? {})) {
-    await seedPackage(pnpr.url, pnprToken, packageName, state);
+  const pnpr = stack.use(await createPnprRegistry(signal));
+  const pnprToken = await createPnprUser(pnpr.url, signal);
+  for (const [packageName, state] of Object.entries(packages)) {
+    await seedPackage(pnpr.url, pnprToken, packageName, state, signal);
   }
+  signal.throwIfAborted();
   const proxy = stack.use(
-    await createAuthProxy(pnpr.url, pnprToken, {
-      auth: options?.auth,
-      middleware: options?.middleware,
-    }),
+    await createAuthProxy(pnpr.url, pnprToken, { auth, middleware }),
   );
   const cleanup = stack.move();
 
@@ -941,13 +1043,25 @@ async function createTestRegistry(options?: {
   };
 }
 
+async function fetchStage(registry: TestRegistry, stageId: string) {
+  const response = await fetch(new URL(`-/stage/${stageId}`, registry.url), {
+    headers: { authorization: `Bearer ${registry.pnprToken}` },
+  });
+  expect(response.status).toBe(200);
+  return response.json();
+}
+
 function createPmContext(
   registry: TestRegistry,
   pmBinPath: string,
-  authToken: TestRegistryConfig["authToken"] = registry.pnprToken,
+  {
+    authToken = registry.pnprToken,
+    signal,
+  }: { authToken?: TestRegistryConfig["authToken"]; signal: AbortSignal },
 ) {
   return {
     pmBinPath,
+    signal,
     registry: {
       authToken,
       host: registry.host,
@@ -956,13 +1070,623 @@ function createPmContext(
   };
 }
 
+function createFourPackageFixture() {
+  const fixture = createPkgAFixture();
+  for (const name of ["pkg-b", "pkg-c", "pkg-d"]) {
+    fixture[`packages/${name}/package.json`] = JSON.stringify({
+      name,
+      version: "1.0.0",
+      dependencies: { "pkg-a": "1.0.0" },
+    });
+  }
+  return fixture;
+}
+
 describe("Publish command e2e", () => {
   describe.each(pmCases)("$name", (pm) => {
-    it("publishes a new version of a package", async ({ signal }) => {
-      await using stack = new AbortableAsyncDisposableStack(signal);
-      const { pmBinPath } = stack.use(await getPmBinPath(signal, pm.bins));
+    it("tolerates duplicate publishes in bulk", async ({ signal }) => {
+      await using stack = new AsyncDisposableStack();
+      const { pmBinPath } = stack.use(await getPmBinPath(pm.bins));
+      let writes = 0;
+      const duplicates = new Set<string>();
       const registry = stack.use(
         await createTestRegistry({
+          signal,
+          async middleware({ request, pnpr, record }) {
+            if (request.method !== "PUT") return;
+            if (++writes === 1 || writes === 3) {
+              duplicates.add(record.packageName!);
+              return Response.json(
+                {
+                  error:
+                    "You cannot publish over the previously published versions: 1.0.0.",
+                },
+                { status: 403 },
+              );
+            }
+            return pnpr.fetch(request);
+          },
+        }),
+      );
+      const fixture = createFourPackageFixture();
+      const cwd = await pm.gitdir(
+        createPmContext(registry, pmBinPath, { signal }),
+        fixture,
+      );
+      const result = await runCliCommand({
+        command: "publish",
+        cwd,
+        pmBinPath,
+        signal,
+        tty: false,
+      });
+      expect.soft(result.exitCode).toBe(0);
+      expect.soft(writes).toBe(4);
+      expect.soft(duplicates.size).toBe(2);
+      for (const name of ["pkg-a", "pkg-b", "pkg-c", "pkg-d"])
+        expect
+          .soft(await tagExists(`${name}@1.0.0`, cwd))
+          .toBe(!duplicates.has(name));
+    });
+
+    it("tolerates duplicate publishes before and after switching to bulk", async ({
+      signal,
+    }) => {
+      await using stack = new AsyncDisposableStack();
+      const { pmBinPath } = stack.use(await getPmBinPath(pm.bins));
+      let writes = 0;
+      const duplicates = new Set<string>();
+      const registry = stack.use(
+        await createTestRegistry({
+          signal,
+          async middleware({ request, pnpr, record }) {
+            if (request.method !== "PUT") return;
+            if (++writes === 1 || writes === 3) {
+              duplicates.add(record.packageName!);
+              return Response.json(
+                {
+                  error:
+                    "You cannot publish over the previously published versions: 1.0.0.",
+                },
+                { status: 403 },
+              );
+            }
+            return pnpr.fetch(request);
+          },
+        }),
+      );
+      const fixture = createFourPackageFixture();
+      const cwd = await pm.gitdir(
+        createPmContext(registry, pmBinPath, { signal }),
+        fixture,
+      );
+      const result = await runCliCommand({
+        command: "publish",
+        cwd,
+        pmBinPath,
+        signal,
+        tty: true,
+      });
+      expect.soft(result.exitCode).toBe(0);
+      expect.soft(writes).toBe(4);
+      expect.soft(duplicates.size).toBe(2);
+      for (const name of ["pkg-a", "pkg-b", "pkg-c", "pkg-d"])
+        expect
+          .soft(await tagExists(`${name}@1.0.0`, cwd))
+          .toBe(!duplicates.has(name));
+    });
+
+    if (pm.name === "npm 12" || pm.name === "pnpm 11" || pm.name === "yarn 4") {
+      it("rejects staging a version published after preflight", async ({
+        signal,
+      }) => {
+        await using stack = new AsyncDisposableStack();
+        const { pmBinPath } = stack.use(await getPmBinPath(pm.bins));
+        const registry = stack.use(
+          await createTestRegistry({
+            signal,
+            async middleware({ request, record, pnpr }) {
+              if (
+                request.method !== "POST" ||
+                record.pathname !== "/-/stage/package/pkg-a"
+              )
+                return;
+              await pnpr.seedPackage("pkg-a", {
+                versions: ["1.0.0"],
+                tags: { latest: "1.0.0" },
+              });
+              return Response.json(
+                { error: 'Cannot stage previously published version "1.0.0".' },
+                { status: 409 },
+              );
+            },
+          }),
+        );
+        const cwd = await pm.gitdir(
+          createPmContext(registry, pmBinPath, { signal }),
+          createPkgAFixture(),
+        );
+        const result = await runCliCommand({
+          command: "publish",
+          args: ["--stage"],
+          cwd,
+          pmBinPath,
+          signal,
+        });
+        expect.soft(result.exitCode).not.toBe(0);
+        expect.soft(await tagExists("pkg-a@1.0.0", cwd)).toBe(false);
+        const conflictIndex = registry.requests.findIndex(
+          (request) => request.statusCode === 409,
+        );
+        expect.soft(conflictIndex).toBeGreaterThanOrEqual(0);
+        expect
+          .soft(
+            registry.requests
+              .slice(conflictIndex + 1)
+              .some(
+                (request) =>
+                  request.method === "GET" && request.pathname === "/pkg-a",
+              ),
+          )
+          .toBe(true);
+        expect
+          .soft(result.stdout + result.stderr)
+          .toContain('Cannot stage previously published version "1.0.0".');
+      });
+
+      it("preserves the staging conflict when recovery info is unauthorized", async ({
+        signal,
+      }) => {
+        await using stack = new AsyncDisposableStack();
+        const { pmBinPath } = stack.use(await getPmBinPath(pm.bins));
+        let conflicted = false;
+        const registry = stack.use(
+          await createTestRegistry({
+            signal,
+            packages: {
+              "pkg-a": {
+                versions: ["0.9.0", { version: "1.0.0", staged: true }],
+                tags: { latest: "0.9.0" },
+              },
+            },
+            async middleware({ request, record }) {
+              if (
+                request.method === "POST" &&
+                record.pathname === "/-/stage/package/pkg-a"
+              ) {
+                conflicted = true;
+                return Response.json(
+                  {
+                    error: 'Cannot stage previously published version "1.0.0".',
+                  },
+                  { status: 409 },
+                );
+              }
+              if (
+                conflicted &&
+                request.method === "GET" &&
+                record.pathname === "/pkg-a"
+              ) {
+                return Response.json(
+                  { error: "Unauthorized" },
+                  { status: 401 },
+                );
+              }
+            },
+          }),
+        );
+        const packument = await fetchPackument(registry, "pkg-a");
+        expect.soft(packument).toHaveProperty(["versions", "0.9.0"]);
+        expect.soft(packument).not.toHaveProperty(["versions", "1.0.0"]);
+        expect.soft(packument).toHaveProperty(["dist-tags", "latest"], "0.9.0");
+        const cwd = await pm.gitdir(
+          createPmContext(registry, pmBinPath, { signal }),
+          createPkgAFixture(),
+        );
+        const result = await runCliCommand({
+          command: "publish",
+          args: ["--stage"],
+          cwd,
+          pmBinPath,
+          signal,
+        });
+        expect.soft(result.exitCode).not.toBe(0);
+        expect.soft(await tagExists("pkg-a@1.0.0", cwd)).toBe(false);
+        const conflictIndex = registry.requests.findIndex(
+          (request) => request.statusCode === 409,
+        );
+        expect.soft(conflictIndex).toBeGreaterThanOrEqual(0);
+        expect
+          .soft(
+            registry.requests
+              .slice(conflictIndex + 1)
+              .some(
+                (request) =>
+                  request.method === "GET" && request.pathname === "/pkg-a",
+              ),
+          )
+          .toBe(true);
+        expect
+          .soft(result.stdout + result.stderr)
+          .toContain('Cannot stage previously published version "1.0.0".');
+      });
+
+      it("rejects publishing over a staged version during sequential publishing", async ({
+        signal,
+      }) => {
+        await using stack = new AsyncDisposableStack();
+        const { pmBinPath } = stack.use(await getPmBinPath(pm.bins));
+        let writes = 0;
+        let conflictName: string | undefined;
+        const registry = stack.use(
+          await createTestRegistry({
+            signal,
+            async middleware({ request, pnpr, record }) {
+              if (request.method !== "PUT" || ++writes !== 1) return;
+              conflictName = record.packageName;
+              await pnpr.seedPackage(conflictName!, {
+                versions: [{ version: "1.0.0", staged: true }],
+                tags: { latest: "1.0.0" },
+              });
+              return Response.json(
+                {
+                  error:
+                    'Cannot publish over previously staged version "1.0.0".',
+                },
+                { status: 409 },
+              );
+            },
+          }),
+        );
+        const fixture = createFourPackageFixture();
+        const cwd = await pm.gitdir(
+          createPmContext(registry, pmBinPath, { signal }),
+          fixture,
+        );
+        const result = await runCliCommand({
+          command: "publish",
+          cwd,
+          pmBinPath,
+          signal,
+          tty: true,
+        });
+        expect.soft(result.exitCode).not.toBe(0);
+        expect.soft(conflictName).toBeDefined();
+        expect.soft(await tagExists(`${conflictName}@1.0.0`, cwd)).toBe(false);
+        expect
+          .soft(registry.requests.some((request) => request.statusCode === 409))
+          .toBe(true);
+      });
+
+      it("rejects publishing over a staged version during bulk publishing", async ({
+        signal,
+      }) => {
+        await using stack = new AsyncDisposableStack();
+        const { pmBinPath } = stack.use(await getPmBinPath(pm.bins));
+        let writes = 0;
+        let conflictName: string | undefined;
+        const registry = stack.use(
+          await createTestRegistry({
+            signal,
+            async middleware({ request, pnpr, record }) {
+              if (request.method !== "PUT" || ++writes !== 2) return;
+              conflictName = record.packageName;
+              await pnpr.seedPackage(conflictName!, {
+                versions: [{ version: "1.0.0", staged: true }],
+                tags: { latest: "1.0.0" },
+              });
+              return Response.json(
+                {
+                  error:
+                    'Cannot publish over previously staged version "1.0.0".',
+                },
+                { status: 409 },
+              );
+            },
+          }),
+        );
+        const fixture = createFourPackageFixture();
+        const cwd = await pm.gitdir(
+          createPmContext(registry, pmBinPath, { signal }),
+          fixture,
+        );
+        const result = await runCliCommand({
+          command: "publish",
+          cwd,
+          pmBinPath,
+          signal,
+          tty: false,
+        });
+        expect.soft(result.exitCode).not.toBe(0);
+        expect.soft(conflictName).toBeDefined();
+        expect.soft(await tagExists(`${conflictName}@1.0.0`, cwd)).toBe(false);
+        expect
+          .soft(registry.requests.some((request) => request.statusCode === 409))
+          .toBe(true);
+      });
+
+      it("skips duplicate stages before and after switching to bulk", async ({
+        signal,
+      }) => {
+        await using stack = new AsyncDisposableStack();
+        const { pmBinPath } = stack.use(await getPmBinPath(pm.bins));
+        let stages = 0;
+        const duplicates = new Set<string>();
+        const registry = stack.use(
+          await createTestRegistry({
+            signal,
+            packages: {
+              "pkg-a": { versions: ["0.9.0"], tags: { latest: "0.9.0" } },
+            },
+            async middleware({ request, record, pnpr }) {
+              if (
+                request.method !== "POST" ||
+                !record.pathname.startsWith("/-/stage/package/")
+              )
+                return;
+              if (++stages !== 1 && stages !== 3) return;
+              const name = record.pathname.slice("/-/stage/package/".length);
+              duplicates.add(name);
+              await pnpr.seedPackage(name, {
+                versions: [{ version: "1.0.0", staged: true }],
+                tags: { latest: "1.0.0" },
+              });
+              return Response.json(
+                { error: 'Cannot stage previously published version "1.0.0".' },
+                { status: 409 },
+              );
+            },
+          }),
+        );
+        const fixture = createFourPackageFixture();
+        const cwd = await pm.gitdir(
+          createPmContext(registry, pmBinPath, { signal }),
+          fixture,
+        );
+        const result = await runCliCommand({
+          command: "publish",
+          args: ["--stage"],
+          cwd,
+          pmBinPath,
+          signal,
+          tty: false,
+        });
+        expect.soft(result.exitCode).toBe(0);
+        const requests = registry.requests.filter(
+          (request) =>
+            request.method === "POST" &&
+            request.pathname.startsWith("/-/stage/package/"),
+        );
+        expect
+          .soft(requests.slice(0, 2).map((request) => request.statusCode))
+          .toEqual([409, 201]);
+        expect
+          .soft(requests.map((request) => request.statusCode).sort())
+          .toEqual([201, 201, 409, 409]);
+        expect.soft(requests).toHaveLength(4);
+        for (const name of duplicates) {
+          const conflictIndex = registry.requests.findIndex(
+            (request) =>
+              request.statusCode === 409 &&
+              request.pathname === `/-/stage/package/${name}`,
+          );
+          expect
+            .soft(
+              registry.requests
+                .slice(conflictIndex + 1)
+                .some(
+                  (request) =>
+                    request.method === "GET" &&
+                    decodeURIComponent(request.pathname) === `/${name}`,
+                ),
+            )
+            .toBe(true);
+        }
+        for (const name of ["pkg-a", "pkg-b", "pkg-c", "pkg-d"]) {
+          expect
+            .soft(await tagExists(`${name}@1.0.0`, cwd))
+            .toBe(!duplicates.has(name));
+        }
+        expect
+          .soft(result.stdout)
+          .not.toContain("Some packages failed to publish");
+      });
+
+      it("stages the first version of a package with --stage", async ({
+        signal,
+      }) => {
+        await using stack = new AsyncDisposableStack();
+        const { pmBinPath } = stack.use(await getPmBinPath(pm.bins));
+        let stages = 0;
+        const registry = stack.use(
+          await createTestRegistry({
+            signal,
+            async middleware({ request, record }) {
+              if (
+                request.method === "POST" &&
+                record.pathname === "/-/stage/package/pkg-a" &&
+                ++stages === 2
+              ) {
+                return Response.json(
+                  {
+                    error: 'Cannot stage previously published version "1.0.0".',
+                  },
+                  { status: 409 },
+                );
+              }
+            },
+          }),
+        );
+        const fixture = createPkgAFixture();
+        const cwd = await pm.gitdir(
+          createPmContext(registry, pmBinPath, { signal }),
+          fixture,
+        );
+
+        const stageResult = await runCliCommand({
+          command: "publish",
+          args: ["--stage"],
+          cwd,
+          pmBinPath,
+          signal,
+        });
+        expect.soft(stageResult.exitCode).toBe(0);
+        const stageId = registry.requests.find(
+          (request) => request.stageId,
+        )?.stageId;
+        expect(stageId).toEqual(expect.any(String));
+        expect.soft(await fetchStage(registry, stageId!)).toMatchObject({
+          id: stageId,
+          packageName: "pkg-a",
+          version: "1.0.0",
+          tag: "latest",
+        });
+        expect.soft(await tagExists("pkg-a@1.0.0", cwd)).toBe(true);
+
+        const response = await fetch(new URL("pkg-a", registry.url));
+        expect.soft(response.status).toBe(404);
+        const rerun = await runCliCommand({
+          command: "publish",
+          args: ["--stage"],
+          cwd,
+          pmBinPath,
+          signal,
+        });
+        expect.soft(rerun.exitCode).toBe(0);
+        expect
+          .soft(
+            registry.requests
+              .filter((request) => request.method === "POST")
+              .map((request) => request.statusCode),
+          )
+          .toEqual([201, 409]);
+      });
+
+      it("stages an existing package when enabled in config", async ({
+        signal,
+      }) => {
+        await using stack = new AsyncDisposableStack();
+        const { pmBinPath } = stack.use(await getPmBinPath(pm.bins));
+        const registry = stack.use(
+          await createTestRegistry({
+            signal,
+            packages: {
+              "pkg-a": { versions: ["0.0.1"], tags: { latest: "0.0.1" } },
+            },
+          }),
+        );
+        const fixture = createPkgAFixture();
+        const config = JSON.parse(fixture[".changeset/config.json"] as string);
+        fixture[".changeset/config.json"] = JSON.stringify({
+          ...config,
+          stagedPublishing: true,
+        });
+        const cwd = await pm.gitdir(
+          createPmContext(registry, pmBinPath, { signal }),
+          fixture,
+        );
+
+        const stageResult = await runCliCommand({
+          command: "publish",
+          args: [],
+          cwd,
+          pmBinPath,
+          signal,
+        });
+        expect.soft(stageResult.exitCode).toBe(0);
+        const stageId = registry.requests.find(
+          (request) => request.stageId,
+        )?.stageId;
+        expect(stageId).toEqual(expect.any(String));
+        expect.soft(await fetchStage(registry, stageId!)).toMatchObject({
+          id: stageId,
+          packageName: "pkg-a",
+          version: "1.0.0",
+          tag: "latest",
+        });
+        expect.soft(await tagExists("pkg-a@1.0.0", cwd)).toBe(true);
+
+        const response = await fetch(new URL("pkg-a", registry.url));
+        expect.soft(response.status).toBe(200);
+        const packument = await response.json();
+        expect.soft(packument).not.toHaveProperty(["versions", "1.0.0"]);
+      });
+
+      it("publishes with --no-stage when staging is enabled in config", async ({
+        signal,
+      }) => {
+        await using stack = new AsyncDisposableStack();
+        const { pmBinPath } = stack.use(await getPmBinPath(pm.bins));
+        const registry = stack.use(await createTestRegistry({ signal }));
+        const fixture = createPkgAFixture();
+        const config = JSON.parse(fixture[".changeset/config.json"] as string);
+        fixture[".changeset/config.json"] = JSON.stringify({
+          ...config,
+          stagedPublishing: true,
+        });
+        const cwd = await pm.gitdir(
+          createPmContext(registry, pmBinPath, { signal }),
+          fixture,
+        );
+        const result = await runCliCommand({
+          command: "publish",
+          args: ["--no-stage"],
+          cwd,
+          pmBinPath,
+          signal,
+        });
+        expect.soft(result.exitCode).toBe(0);
+        expect
+          .soft(await fetchPackument(registry, "pkg-a"))
+          .toHaveProperty(["versions", "1.0.0"]);
+        expect
+          .soft(
+            registry.requests.some((request) =>
+              request.pathname.startsWith("/-/stage/"),
+            ),
+          )
+          .toBe(false);
+      });
+
+      it.runIf(pm.name !== "yarn 4")(
+        "stages a package from a packed publish plan",
+        async ({ signal }) => {
+          await using stack = new AsyncDisposableStack();
+          const { pmBinPath } = stack.use(await getPmBinPath(pm.bins));
+          const registry = stack.use(await createTestRegistry({ signal }));
+          const cwd = await pm.gitdir(
+            createPmContext(registry, pmBinPath, { signal }),
+            createPkgAFixture(),
+          );
+          const packedDir = await createPackedDir(cwd, [
+            { name: "pkg-a", version: "1.0.0" },
+          ]);
+          const result = await runCliCommand({
+            command: "publish",
+            args: ["--stage", "--from-pack-dir", packedDir],
+            cwd,
+            pmBinPath,
+            signal,
+          });
+          expect.soft(result.exitCode).toBe(0);
+          expect
+            .soft(
+              registry.requests
+                .filter((request) => request.method === "POST")
+                .map((request) => request.pathname),
+            )
+            .toEqual(["/-/stage/package/pkg-a"]);
+          expect.soft(await tagExists("pkg-a@1.0.0", cwd)).toBe(true);
+        },
+      );
+    }
+
+    it("publishes a new version of a package", async ({ signal }) => {
+      await using stack = new AsyncDisposableStack();
+      const { pmBinPath } = stack.use(await getPmBinPath(pm.bins));
+      const registry = stack.use(
+        await createTestRegistry({
+          signal,
           packages: {
             "pkg-a": {
               versions: ["0.0.1"],
@@ -972,7 +1696,7 @@ describe("Publish command e2e", () => {
         }),
       );
       const cwd = await pm.gitdir(
-        createPmContext(registry, pmBinPath),
+        createPmContext(registry, pmBinPath, { signal }),
         createPkgAFixture(),
       );
 
@@ -1015,10 +1739,11 @@ describe("Publish command e2e", () => {
     });
 
     it("surfaces pre-publish errors", async ({ signal }) => {
-      await using stack = new AbortableAsyncDisposableStack(signal);
-      const { pmBinPath } = stack.use(await getPmBinPath(signal, pm.bins));
+      await using stack = new AsyncDisposableStack();
+      const { pmBinPath } = stack.use(await getPmBinPath(pm.bins));
       const registry = stack.use(
         await createTestRegistry({
+          signal,
           packages: {
             "pkg-a": {
               versions: ["0.0.1"],
@@ -1027,21 +1752,24 @@ describe("Publish command e2e", () => {
           },
         }),
       );
-      const cwd = await pm.gitdir(createPmContext(registry, pmBinPath), {
-        ...createPkgAFixture(),
-        "packages/pkg-a/package.json": JSON.stringify({
-          name: "pkg-a",
-          version: "1.0.0",
-          description: "",
-          files: ["index.js"],
-          license: "MIT",
-          scripts: {
-            prepack:
-              "node -e \"console.log(JSON.stringify({ lifecycle: 'output' })); console.error('prepack failed'); process.exit(1)\"",
-          },
-          type: "module",
-        }),
-      });
+      const cwd = await pm.gitdir(
+        createPmContext(registry, pmBinPath, { signal }),
+        {
+          ...createPkgAFixture(),
+          "packages/pkg-a/package.json": JSON.stringify({
+            name: "pkg-a",
+            version: "1.0.0",
+            description: "",
+            files: ["index.js"],
+            license: "MIT",
+            scripts: {
+              prepack:
+                "node -e \"console.log(JSON.stringify({ lifecycle: 'output' })); console.error('prepack failed'); process.exit(1)\"",
+            },
+            type: "module",
+          }),
+        },
+      );
 
       const result = await runCliCommand({
         command: "publish",
@@ -1080,11 +1808,11 @@ describe("Publish command e2e", () => {
     });
 
     it("publishes a first version of a package", async ({ signal }) => {
-      await using stack = new AbortableAsyncDisposableStack(signal);
-      const { pmBinPath } = stack.use(await getPmBinPath(signal, pm.bins));
-      const registry = stack.use(await createTestRegistry());
+      await using stack = new AsyncDisposableStack();
+      const { pmBinPath } = stack.use(await getPmBinPath(pm.bins));
+      const registry = stack.use(await createTestRegistry({ signal }));
       const cwd = await pm.gitdir(
-        createPmContext(registry, pmBinPath),
+        createPmContext(registry, pmBinPath, { signal }),
         createPkgAFixture(),
       );
 
@@ -1127,24 +1855,27 @@ describe("Publish command e2e", () => {
     });
 
     it("handles lifecycle stdout while publishing", async ({ signal }) => {
-      await using stack = new AbortableAsyncDisposableStack(signal);
-      const { pmBinPath } = stack.use(await getPmBinPath(signal, pm.bins));
-      const registry = stack.use(await createTestRegistry());
-      const cwd = await pm.gitdir(createPmContext(registry, pmBinPath), {
-        ...createPkgAFixture(),
-        "packages/pkg-a/package.json": JSON.stringify({
-          name: "pkg-a",
-          version: "1.0.0",
-          description: "",
-          files: ["index.js"],
-          license: "MIT",
-          scripts: {
-            prepack:
-              "node -e \"console.log(JSON.stringify({ lifecycle: 'output' }))\"",
-          },
-          type: "module",
-        }),
-      });
+      await using stack = new AsyncDisposableStack();
+      const { pmBinPath } = stack.use(await getPmBinPath(pm.bins));
+      const registry = stack.use(await createTestRegistry({ signal }));
+      const cwd = await pm.gitdir(
+        createPmContext(registry, pmBinPath, { signal }),
+        {
+          ...createPkgAFixture(),
+          "packages/pkg-a/package.json": JSON.stringify({
+            name: "pkg-a",
+            version: "1.0.0",
+            description: "",
+            files: ["index.js"],
+            license: "MIT",
+            scripts: {
+              prepack:
+                "node -e \"console.log(JSON.stringify({ lifecycle: 'output' }))\"",
+            },
+            type: "module",
+          }),
+        },
+      );
 
       const result = await runCliCommand({
         command: "publish",
@@ -1187,10 +1918,11 @@ describe("Publish command e2e", () => {
     it("publishes a new pre version of an only-pre package without existing latest tag", async ({
       signal,
     }) => {
-      await using stack = new AbortableAsyncDisposableStack(signal);
-      const { pmBinPath } = stack.use(await getPmBinPath(signal, pm.bins));
+      await using stack = new AsyncDisposableStack();
+      const { pmBinPath } = stack.use(await getPmBinPath(pm.bins));
       const registry = stack.use(
         await createTestRegistry({
+          signal,
           packages: {
             "pkg-a": {
               versions: ["1.0.0-beta.0"],
@@ -1200,7 +1932,7 @@ describe("Publish command e2e", () => {
         }),
       );
       const cwd = await pm.gitdir(
-        createPmContext(registry, pmBinPath),
+        createPmContext(registry, pmBinPath, { signal }),
         createPkgAFixture({ version: "1.0.0-beta.1", pre: "beta" }),
       );
 
@@ -1261,10 +1993,11 @@ describe("Publish command e2e", () => {
     it("publishes a new pre version of an only-pre package with existing latest tag", async ({
       signal,
     }) => {
-      await using stack = new AbortableAsyncDisposableStack(signal);
-      const { pmBinPath } = stack.use(await getPmBinPath(signal, pm.bins));
+      await using stack = new AsyncDisposableStack();
+      const { pmBinPath } = stack.use(await getPmBinPath(pm.bins));
       const registry = stack.use(
         await createTestRegistry({
+          signal,
           packages: {
             "pkg-a": {
               versions: ["1.0.0-beta.0"],
@@ -1277,7 +2010,7 @@ describe("Publish command e2e", () => {
         }),
       );
       const cwd = await pm.gitdir(
-        createPmContext(registry, pmBinPath),
+        createPmContext(registry, pmBinPath, { signal }),
         createPkgAFixture({ version: "1.0.0-beta.1", pre: "beta" }),
       );
 
@@ -1335,10 +2068,11 @@ describe("Publish command e2e", () => {
     it("skips already-published pre version of an only-pre package without existing latest tag", async ({
       signal,
     }) => {
-      await using stack = new AbortableAsyncDisposableStack(signal);
-      const { pmBinPath } = stack.use(await getPmBinPath(signal, pm.bins));
+      await using stack = new AsyncDisposableStack();
+      const { pmBinPath } = stack.use(await getPmBinPath(pm.bins));
       const registry = stack.use(
         await createTestRegistry({
+          signal,
           packages: {
             "pkg-a": {
               versions: ["1.0.0-beta.1"],
@@ -1348,7 +2082,7 @@ describe("Publish command e2e", () => {
         }),
       );
       const cwd = await pm.gitdir(
-        createPmContext(registry, pmBinPath),
+        createPmContext(registry, pmBinPath, { signal }),
         createPkgAFixture({ version: "1.0.0-beta.1", pre: "beta" }),
       );
 
@@ -1405,10 +2139,11 @@ describe("Publish command e2e", () => {
     it("skips already-published pre version of an only-pre package with existing latest tag", async ({
       signal,
     }) => {
-      await using stack = new AbortableAsyncDisposableStack(signal);
-      const { pmBinPath } = stack.use(await getPmBinPath(signal, pm.bins));
+      await using stack = new AsyncDisposableStack();
+      const { pmBinPath } = stack.use(await getPmBinPath(pm.bins));
       const registry = stack.use(
         await createTestRegistry({
+          signal,
           packages: {
             "pkg-a": {
               versions: ["1.0.0-beta.1"],
@@ -1421,7 +2156,7 @@ describe("Publish command e2e", () => {
         }),
       );
       const cwd = await pm.gitdir(
-        createPmContext(registry, pmBinPath),
+        createPmContext(registry, pmBinPath, { signal }),
         createPkgAFixture({ version: "1.0.0-beta.1", pre: "beta" }),
       );
 
@@ -1467,11 +2202,11 @@ describe("Publish command e2e", () => {
     it.runIf(pm.name !== "yarn 4")(
       "publishes from a pack directory",
       async ({ signal }) => {
-        await using stack = new AbortableAsyncDisposableStack(signal);
-        const { pmBinPath } = stack.use(await getPmBinPath(signal, pm.bins));
-        const registry = stack.use(await createTestRegistry());
+        await using stack = new AsyncDisposableStack();
+        const { pmBinPath } = stack.use(await getPmBinPath(pm.bins));
+        const registry = stack.use(await createTestRegistry({ signal }));
         const cwd = await pm.gitdir(
-          createPmContext(registry, pmBinPath),
+          createPmContext(registry, pmBinPath, { signal }),
           createPkgAFixture(),
         );
         const packedDir = await createPackedDir(cwd, [
@@ -1518,10 +2253,11 @@ describe("Publish command e2e", () => {
     );
 
     it("surfaces publish failures for bad credentials", async ({ signal }) => {
-      await using stack = new AbortableAsyncDisposableStack(signal);
-      const { pmBinPath } = stack.use(await getPmBinPath(signal, pm.bins));
+      await using stack = new AsyncDisposableStack();
+      const { pmBinPath } = stack.use(await getPmBinPath(pm.bins));
       const registry = stack.use(
         await createTestRegistry({
+          signal,
           packages: {
             "pkg-a": {
               versions: ["0.0.1"],
@@ -1531,7 +2267,10 @@ describe("Publish command e2e", () => {
         }),
       );
       const cwd = await pm.gitdir(
-        createPmContext(registry, pmBinPath, BAD_CLIENT_AUTH_TOKEN),
+        createPmContext(registry, pmBinPath, {
+          signal,
+          authToken: BAD_CLIENT_AUTH_TOKEN,
+        }),
         createPkgAFixture(),
       );
 
@@ -1578,10 +2317,11 @@ describe("Publish command e2e", () => {
     });
 
     it("surfaces publish failures when not logged in", async ({ signal }) => {
-      await using stack = new AbortableAsyncDisposableStack(signal);
-      const { pmBinPath } = stack.use(await getPmBinPath(signal, pm.bins));
+      await using stack = new AsyncDisposableStack();
+      const { pmBinPath } = stack.use(await getPmBinPath(pm.bins));
       const registry = stack.use(
         await createTestRegistry({
+          signal,
           packages: {
             "pkg-a": {
               versions: ["0.0.1"],
@@ -1591,7 +2331,7 @@ describe("Publish command e2e", () => {
         }),
       );
       const cwd = await pm.gitdir(
-        createPmContext(registry, pmBinPath, null),
+        createPmContext(registry, pmBinPath, { signal, authToken: null }),
         createPkgAFixture(),
       );
 
@@ -1646,10 +2386,11 @@ describe("Publish command e2e", () => {
     });
 
     it("does not publish an already-published version", async ({ signal }) => {
-      await using stack = new AbortableAsyncDisposableStack(signal);
-      const { pmBinPath } = stack.use(await getPmBinPath(signal, pm.bins));
+      await using stack = new AsyncDisposableStack();
+      const { pmBinPath } = stack.use(await getPmBinPath(pm.bins));
       const registry = stack.use(
         await createTestRegistry({
+          signal,
           packages: {
             "pkg-a": {
               versions: ["1.0.0"],
@@ -1659,7 +2400,7 @@ describe("Publish command e2e", () => {
         }),
       );
       const cwd = await pm.gitdir(
-        createPmContext(registry, pmBinPath),
+        createPmContext(registry, pmBinPath, { signal }),
         createPkgAFixture(),
       );
 
@@ -1702,11 +2443,12 @@ describe("Publish command e2e", () => {
     it("skips already-published version publish errors after our publish plan preflight", async ({
       signal,
     }) => {
-      await using stack = new AbortableAsyncDisposableStack(signal);
-      const { pmBinPath } = stack.use(await getPmBinPath(signal, pm.bins));
+      await using stack = new AsyncDisposableStack();
+      const { pmBinPath } = stack.use(await getPmBinPath(pm.bins));
       let packageSeeded = false;
       const registry = stack.use(
         await createTestRegistry({
+          signal,
           packages: {
             "pkg-a": {
               versions: ["0.0.1"],
@@ -1745,7 +2487,7 @@ describe("Publish command e2e", () => {
         }),
       );
       const cwd = await pm.gitdir(
-        createPmContext(registry, pmBinPath),
+        createPmContext(registry, pmBinPath, { signal }),
         createPkgAFixture(),
       );
 
@@ -1775,10 +2517,11 @@ describe("Publish command e2e", () => {
     it("skips already-published version publish errors after possible package manager preflights", async ({
       signal,
     }) => {
-      await using stack = new AbortableAsyncDisposableStack(signal);
-      const { pmBinPath } = stack.use(await getPmBinPath(signal, pm.bins));
+      await using stack = new AsyncDisposableStack();
+      const { pmBinPath } = stack.use(await getPmBinPath(pm.bins));
       const registry = stack.use(
         await createTestRegistry({
+          signal,
           packages: {
             "pkg-a": {
               versions: ["0.0.1"],
@@ -1823,7 +2566,7 @@ describe("Publish command e2e", () => {
         }),
       );
       const cwd = await pm.gitdir(
-        createPmContext(registry, pmBinPath),
+        createPmContext(registry, pmBinPath, { signal }),
         createPkgAFixture(),
       );
 
@@ -1870,10 +2613,11 @@ describe("Publish command e2e", () => {
     it.runIf(pm.name !== "yarn 4")(
       "reads initial otp from env in non-tty mode",
       async ({ signal }) => {
-        await using stack = new AbortableAsyncDisposableStack(signal);
-        const { pmBinPath } = stack.use(await getPmBinPath(signal, pm.bins));
+        await using stack = new AsyncDisposableStack();
+        const { pmBinPath } = stack.use(await getPmBinPath(pm.bins));
         const registry = stack.use(
           await createTestRegistry({
+            signal,
             packages: {
               "pkg-a": {
                 versions: ["0.0.1"],
@@ -1891,7 +2635,10 @@ describe("Publish command e2e", () => {
           }),
         );
         const cwd = await pm.gitdir(
-          createPmContext(registry, pmBinPath, CLIENT_AUTH_TOKEN),
+          createPmContext(registry, pmBinPath, {
+            signal,
+            authToken: CLIENT_AUTH_TOKEN,
+          }),
           createPkgAFixture(),
         );
 
@@ -1943,10 +2690,11 @@ describe("Publish command e2e", () => {
     it("surfaces web-auth OTP publish failures in non-tty mode", async ({
       signal,
     }) => {
-      await using stack = new AbortableAsyncDisposableStack(signal);
-      const { pmBinPath } = stack.use(await getPmBinPath(signal, pm.bins));
+      await using stack = new AsyncDisposableStack();
+      const { pmBinPath } = stack.use(await getPmBinPath(pm.bins));
       const registry = stack.use(
         await createTestRegistry({
+          signal,
           packages: {
             "pkg-a": {
               versions: ["0.0.1"],
@@ -1964,7 +2712,10 @@ describe("Publish command e2e", () => {
         }),
       );
       const cwd = await pm.gitdir(
-        createPmContext(registry, pmBinPath, CLIENT_AUTH_TOKEN),
+        createPmContext(registry, pmBinPath, {
+          signal,
+          authToken: CLIENT_AUTH_TOKEN,
+        }),
         createPkgAFixture(),
       );
 
@@ -2022,10 +2773,11 @@ describe("Publish command e2e", () => {
     it("retries interactively after an OTP auth challenge", async ({
       signal,
     }) => {
-      await using stack = new AbortableAsyncDisposableStack(signal);
-      const { pmBinPath } = stack.use(await getPmBinPath(signal, pm.bins));
+      await using stack = new AsyncDisposableStack();
+      const { pmBinPath } = stack.use(await getPmBinPath(pm.bins));
       const registry = stack.use(
         await createTestRegistry({
+          signal,
           packages: {
             "pkg-a": {
               versions: ["0.0.1"],
@@ -2043,7 +2795,10 @@ describe("Publish command e2e", () => {
         }),
       );
       const cwd = await pm.gitdir(
-        createPmContext(registry, pmBinPath, CLIENT_AUTH_TOKEN),
+        createPmContext(registry, pmBinPath, {
+          signal,
+          authToken: CLIENT_AUTH_TOKEN,
+        }),
         createPkgAFixture(),
       );
 
