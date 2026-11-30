@@ -223,7 +223,7 @@ Select the packages Changesets should include. All other packages follow the [`i
 
 Omitting `include` leaves package selection unchanged. An empty array, or patterns that match no packages, selects no packages. `include` cannot be combined with a nonempty `ignore` array.
 
-This configuration applies wherever Changesets uses `ignore`, including adding changesets, checking status, versioning, publishing, and creating tags. To select packages only for one version command, use [`version --include`](./cli.md#including-packages). CLI `--include` and `--ignore` cannot override a configured `include` list.
+This configuration applies wherever Changesets uses `ignore`, including adding changesets, checking status, versioning, planning a publish, and creating tags. When `pack` or `publish` uses a saved publish plan, it follows the package selection recorded in that plan. To select packages only for one version command, use [`version --include`](./cli.md#including-packages). CLI `--include` and `--ignore` cannot override a configured `include` list.
 
 Changesets that contain both included and excluded packages are rejected as a whole. Excluded changesets are kept for a later release. Excluded packages keep their versions, but their dependency ranges can still be updated according to the existing `ignore` behavior.
 

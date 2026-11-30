@@ -14,7 +14,7 @@ import { log } from "@clack/prompts";
 import { getPackages } from "@manypkg/get-packages";
 import { getCommitFunctions } from "../../commit/getCommitFunctions.ts";
 import { importantWarning } from "../../utils/cli-utilities.ts";
-import { readConfig } from "../../utils/read-config.ts";
+import { readConfigResult } from "../../utils/read-config.ts";
 import { ensureChangesetFolder } from "../shared.ts";
 
 export interface VersionOptions {
@@ -30,7 +30,7 @@ export async function version(options: VersionOptions) {
 
   const packages = await getPackages(cwd);
   await ensureChangesetFolder(packages.rootDir);
-  const config = await readConfig(packages);
+  const { config, hasIgnorePatterns } = await readConfigResult(packages);
 
   const messages: string[] = [];
   let ignore: readonly string[] | undefined;
@@ -55,7 +55,7 @@ export async function version(options: VersionOptions) {
         "The `--include` and `--ignore` options cannot be used together.",
       );
     }
-    if (config.include != null || config.ignore.length > 0) {
+    if (config.include != null || hasIgnorePatterns) {
       messages.push(
         "The `--include` option cannot be used while include or ignore is defined in the config file.",
       );

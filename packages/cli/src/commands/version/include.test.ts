@@ -56,22 +56,31 @@ silenceLogsInBlock();
 
 describe("version include", () => {
   it.each([
-    ["--include", ""],
-    ["--include= "],
-    ["--include", "pkg-a", "--include", ""],
+    { args: ["--include", ""], coercedName: "0" },
+    { args: ["--include= "], coercedName: "0" },
+    { args: ["--include", "pkg-a", "--include", ""], coercedName: "0" },
+    { args: ["--include", "pkg-a", "--include"], coercedName: "true" },
+    {
+      args: ["--include", "pkg-a", "--include", "--snapshot"],
+      coercedName: "true",
+    },
+    { args: ["--include.0=pkg-a"], coercedName: "true" },
   ])(
-    "rejects empty CLI input %j without releasing a package named 0",
-    async (...args) => {
-      const zeroManifest = JSON.stringify({ name: "0", version: "1.0.0" });
-      const zeroChangeset = '---\n"0": patch\n---\n\nRelease zero.\n';
+    "rejects invalid CLI input $args without releasing $coercedName",
+    async ({ args, coercedName }) => {
+      const extraManifest = JSON.stringify({
+        name: coercedName,
+        version: "1.0.0",
+      });
+      const extraChangeset = `---\n"${coercedName}": patch\n---\n\nRelease extra.\n`;
       const cwd = await workspace(
         {},
         {
           ".changeset/a.md": aChangeset,
           ".changeset/b.md": bChangeset,
-          ".changeset/zero.md": zeroChangeset,
+          ".changeset/extra.md": extraChangeset,
         },
-        { "packages/zero/package.json": zeroManifest },
+        { "packages/extra/package.json": extraManifest },
       );
       vi.spyOn(process, "cwd").mockReturnValue(cwd);
       cli.parse(["node", "changeset", "version", ...args], { run: false });
@@ -80,8 +89,8 @@ describe("version include", () => {
       expect(vi.mocked(log.error)).toHaveBeenCalledWith(
         "The `--include` option requires a nonempty package name.",
       );
-      expect(await readFile(cwd, "packages/zero/package.json")).toBe(
-        zeroManifest,
+      expect(await readFile(cwd, "packages/extra/package.json")).toBe(
+        extraManifest,
       );
       expect(await readFile(cwd, "packages/pkg-a/package.json")).toBe(
         aManifest,
@@ -89,7 +98,7 @@ describe("version include", () => {
       expect(await readFile(cwd, "packages/pkg-b/package.json")).toBe(
         bManifest,
       );
-      expect(await readFile(cwd, ".changeset/zero.md")).toBe(zeroChangeset);
+      expect(await readFile(cwd, ".changeset/extra.md")).toBe(extraChangeset);
       expect(await readFile(cwd, ".changeset/a.md")).toBe(aChangeset);
       expect(await readFile(cwd, ".changeset/b.md")).toBe(bChangeset);
     },
@@ -142,6 +151,43 @@ describe("version include", () => {
     },
   );
 
+  it.each([{ args: ["--include", "00"] }, { args: ["--include=00"] }])(
+    "uses the full package name in $args",
+    async ({ args }) => {
+      const zeroChangeset = '---\n"0": patch\n---\n\nRelease zero.\n';
+      const cwd = await workspace(
+        {},
+        {
+          ".changeset/zero.md": zeroChangeset,
+          ".changeset/double-zero.md": '---\n"00": patch\n---\n\nRelease 00.\n',
+        },
+        {
+          "packages/0/package.json": JSON.stringify({
+            name: "0",
+            version: "1.0.0",
+          }),
+          "packages/00/package.json": JSON.stringify({
+            name: "00",
+            version: "1.0.0",
+          }),
+        },
+      );
+      vi.spyOn(process, "cwd").mockReturnValue(cwd);
+      cli.parse(["node", "changeset", "version", ...args], { run: false });
+
+      await cli.runMatchedCommand();
+
+      expect(await getVersion(cwd, "0")).toBe("1.0.0");
+      expect(await getVersion(cwd, "00")).toBe("1.0.1");
+      expect(await readFile(cwd, ".changeset/zero.md")).toBe(zeroChangeset);
+      await expect(
+        readFile(cwd, ".changeset/double-zero.md"),
+      ).rejects.toMatchObject({
+        code: "ENOENT",
+      });
+    },
+  );
+
   it("still releases all packages without a selection", async () => {
     const cwd = await workspace();
     await version({ cwd });
@@ -153,13 +199,18 @@ describe("version include", () => {
     ).toBe("1.1.0");
   });
 
-  it.each(["config", "CLI"] as const)(
-    "releases only included packages via %s and retains excluded changesets",
-    async (source) => {
-      const cwd = await workspace(
-        source === "config" ? { include: ["pkg-a"] } : {},
-      );
-      const options = source === "CLI" ? { include: ["pkg-a"] } : {};
+  it.each([
+    { source: "config", config: { include: ["pkg-a"] }, options: {} },
+    { source: "CLI", config: {}, options: { include: ["pkg-a"] } },
+    {
+      source: "CLI with empty configured ignore",
+      config: { ignore: [] },
+      options: { include: ["pkg-a"] },
+    },
+  ])(
+    "releases only included packages via $source and retains excluded changesets",
+    async ({ config, options }) => {
+      const cwd = await workspace(config);
       await version({ cwd, ...options });
 
       expect(
@@ -227,6 +278,7 @@ describe("version include", () => {
     { config: { include: ["pkg-a"] }, options: { ignore: ["pkg-b"] } },
     { config: { include: ["pkg-a", "pkg-b"] }, options: { ignore: ["pkg-b"] } },
     { config: { ignore: ["pkg-b"] }, options: { include: ["pkg-a"] } },
+    { config: { ignore: ["missing-*"] }, options: { include: ["pkg-a"] } },
   ])(
     "rejects ambiguous selection $config / $options",
     async ({ config, options }) => {

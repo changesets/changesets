@@ -74,7 +74,7 @@ $ changeset version --include pkg-a --include pkg-b
 $ changeset version --include pkg-a,pkg-b
 ```
 
-The flag accepts exact package names. Unknown names and empty argument values are errors. It cannot be combined with `--ignore`, a configured `include` list, or a nonempty configured `ignore` list. This flag affects only the current version command; use the [`include` configuration](./config.md#include) for a persistent selection with glob support.
+The flag accepts exact package names. Missing values, blank values, and unknown names are errors. It cannot be combined with `--ignore`, a configured `include` list, or a nonempty configured `ignore` list. This flag affects only the current version command. Use the [`include` configuration](./config.md#include) for a persistent selection with glob support.
 
 ### Snapshot releases
 
