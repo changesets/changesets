@@ -99,11 +99,8 @@ importers:
         specifier: ^24.0.0
         version: 24.0.0(@vue/compiler-sfc@3.5.44)(rolldown@1.2.16)(vite@8.3.5)
       vitepress:
-        specifier: 2.0.0-alpha.21
-        version: 2.0.0-alpha.21(@types/node@26.6.5)(postcss@8.5.32)(typescript@6.0.3)(yaml@2.9.1)
-      vitepress-plugin-graphviz:
-        specifier: ^0.1.0
-        version: 0.1.0(vitepress@2.0.0-alpha.21)
+        specifier: https://pkg.pr.new/vitepress@5543
+        version: https://pkg.pr.new/vitepress@5543(@types/node@26.6.5)(postcss@8.5.32)(typescript@6.0.3)(yaml@2.9.1)
       vitepress-plugin-group-icons:
         specifier: ^1.8.1
         version: 1.8.1(vite@8.3.5)
@@ -666,9 +663,6 @@ packages:
   '@eslint/plugin-kit@0.7.3':
     resolution: {integrity: sha512-IkO+/KEUvwbVpiURZg+P7zF74z5Jxe0UgJxVni+RtoHQ6IZieXaO02kmadomap/q+l6bc/jdPGGqTjhuZnuz1Q==}
     engines: {node: ^20.19.0 || ^22.13.0 || >=24}
-
-  '@hpcc-js/wasm-graphviz@1.27.3':
-    resolution: {integrity: sha512-wW8J+z8+VH98vsz56C9i0eKh+jRf1TLav3qd0X4VZ5OKa7Ezd4s7XJ5Lki0kIT10wdF3Y++MTLFNmZVJN2OG2w==}
 
   '@humanfs/core@0.19.2':
     resolution: {integrity: sha512-UhXNm+CFMWcbChXywFwkmhqjs3PRCmcSa/hfBgLIb7oQ5HNb1wS0icWsGtSAUNgefHeI+eBrA8I1fxmbHsGdvA==}
@@ -2881,11 +2875,6 @@ packages:
       yaml:
         optional: true
 
-  vitepress-plugin-graphviz@0.1.0:
-    resolution: {integrity: sha512-KpDPhq+jcoJfccJTKvVY19TfkOO4RnRyt1ua/F9Xukd6PHj+Gs76G8FsCpk8svCu0Ei1AioC0x+aXKpg59capw==}
-    peerDependencies:
-      vitepress: ^1.0.0 || ^2.0.0-alpha.17
-
   vitepress-plugin-group-icons@1.8.1:
     resolution: {integrity: sha512-9TY8xunZDX+a+k4GZu+2rJftBsZXCEMsFXLj3p2JTM/NCTRGvIemx+iBhvauyCbOFcIEYTsRVswWF1TeMS89Ew==}
     peerDependencies:
@@ -2894,8 +2883,9 @@ packages:
       vite:
         optional: true
 
-  vitepress@2.0.0-alpha.21:
-    resolution: {integrity: sha512-b2PFPIw2mVfxDi490FhSq4AlkFi17b9lofLCqWfH4uPKz/dF4oy2C9vBpP2r7l7hl2hc5BG7OTRPvRFfRzF7MA==}
+  vitepress@https://pkg.pr.new/vitepress@5543:
+    resolution: {integrity: sha512-bKMFf7h312WBFzbolIOBiBx0nr4Hz2eRXb/Y9tlJSevm37G9qleGE7QiveWg1hHN/gXKXXX9wD8daZNw19fvdA==, tarball: https://pkg.pr.new/vitepress@5543}
+    version: 2.0.0-alpha.20
     hasBin: true
     peerDependencies:
       markdown-it-mathjax3: ^4
@@ -3096,8 +3086,6 @@ snapshots:
     dependencies:
       '@eslint/core': 1.2.1
       levn: 0.4.1
-
-  '@hpcc-js/wasm-graphviz@1.27.3': {}
 
   '@humanfs/core@0.19.2':
     dependencies:
@@ -4810,11 +4798,6 @@ snapshots:
       fsevents: 2.3.3
       yaml: 2.9.1
 
-  vitepress-plugin-graphviz@0.1.0(vitepress@2.0.0-alpha.21):
-    dependencies:
-      '@hpcc-js/wasm-graphviz': 1.27.3
-      vitepress: 2.0.0-alpha.21(@types/node@26.6.5)(postcss@8.5.32)(typescript@6.0.3)(yaml@2.9.1)
-
   vitepress-plugin-group-icons@1.8.1(vite@8.3.5):
     dependencies:
       '@iconify-json/logos': 1.2.19
@@ -4823,7 +4806,7 @@ snapshots:
     optionalDependencies:
       vite: 8.3.5(@types/node@26.6.5)(yaml@2.9.1)
 
-  vitepress@2.0.0-alpha.21(@types/node@26.6.5)(postcss@8.5.32)(typescript@6.0.3)(yaml@2.9.1):
+  vitepress@https://pkg.pr.new/vitepress@5543(@types/node@26.6.5)(postcss@8.5.32)(typescript@6.0.3)(yaml@2.9.1):
     dependencies:
       '@docsearch/css': 4.7.1
       '@iconify-json/simple-icons': 1.2.101

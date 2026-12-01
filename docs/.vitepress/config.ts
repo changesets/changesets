@@ -1,6 +1,5 @@
 import icons from "unplugin-icons/vite";
 import { type DefaultTheme, defineConfig } from "vitepress";
-import { graphvizMarkdownPlugin } from "vitepress-plugin-graphviz";
 import {
   groupIconMdPlugin,
   groupIconVitePlugin,
@@ -65,11 +64,11 @@ export default defineConfig({
   lastUpdated: true,
   cleanUrls: true,
   markdown: {
+    mermaid: true,
     image: {
       lazyLoad: true,
     },
-    async config(md) {
-      await graphvizMarkdownPlugin(md);
+    config(md) {
       md.use(groupIconMdPlugin, {
         titleBar: {
           includeSnippet: true,

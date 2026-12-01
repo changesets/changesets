@@ -17,8 +17,7 @@
     "@iconify-json/logos": "^1.2.19",
     "takumi-js": "^2.19.0",
     "unplugin-icons": "^24.0.0",
-    "vitepress": "2.0.0-alpha.21",
-    "vitepress-plugin-graphviz": "^0.1.0",
+    "vitepress": "https://pkg.pr.new/vitepress@5543",
     "vitepress-plugin-group-icons": "^1.8.1"
   },
   "engines": {

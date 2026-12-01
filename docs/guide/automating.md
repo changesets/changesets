@@ -78,24 +78,12 @@ You can set up the [Changesets GitHub Action](https://github.com/changesets/acti
 
 Generally, the setup we recommend works like this:
 
-```dot
-digraph {
-  ranksep=0
-  node [shape=box margin="0.3,0" fontname="Inter" fontsize=10 fontcolor="${#000000|#ffffff}" color="${#c2c2c4|#3c3f44}"]
-  edge [fontname="Inter" fontsize=9 fontcolor="${#67676c|#98989f}" color="${#67676c|#98989f}"]
-  bgcolor="transparent"
-
-  start [label="Has changesets?"];
-  version [label="Version packages and create/update PR"];
-  publishable [label="Are there any publishable packages?"];
-  publish [label="Publish packages"];
-  skip [label="Do nothing"];
-
-  start -> version [label="YES"];
-  start -> publishable [label="NO"];
-  publishable -> publish [label="YES"];
-  publishable -> skip [label="NO"];
-}
+```mermaid
+graph TD
+  start[Has changesets?] -->|YES| version[Version packages and create/update PR]
+  start -->|NO| publishable[Are there any publishable packages?]
+  publishable -->|YES| publish[Publish packages]
+  publishable -->|NO| skip[Do nothing]
 ```
 
 ### Prerequisites
