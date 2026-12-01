@@ -4,6 +4,6 @@
   "env": { "node": true },
   "rules": {
     "no-await-in-loop": "off",
-    "vitest/no-conditional-tests": "off"
-  }
+    "vitest/no-conditional-tests": "off",
+  },
 }
