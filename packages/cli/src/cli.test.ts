@@ -20,10 +20,6 @@ vi.mock("./commands/status/index.ts");
 vi.mock("./commands/git-tag/index.ts");
 vi.mock("./commands/pre/index.ts");
 
-afterEach(() => {
-  vi.unstubAllEnvs();
-});
-
 interface CommandTest {
   command: string;
   fn: (...args: any[]) => unknown;

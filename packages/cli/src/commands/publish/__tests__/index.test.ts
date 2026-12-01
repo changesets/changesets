@@ -63,11 +63,6 @@ function mockExecImplementation(
 describe("Publish command", () => {
   silenceLogsInBlock();
 
-  afterEach(() => {
-    vi.clearAllMocks();
-    vi.unstubAllEnvs();
-  });
-
   it("does not tag ignored private packages", async () => {
     const cwd = await testdir({
       "package.json": JSON.stringify({

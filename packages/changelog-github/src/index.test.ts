@@ -11,10 +11,6 @@ const mockedGetGithubInfo = vi.mocked(getGithubInfo);
 const getReleaseLine = changelogFunctions.getReleaseLine;
 const getDependencyReleaseLine = changelogFunctions.getDependencyReleaseLine;
 
-afterEach(() => {
-  vi.unstubAllEnvs();
-});
-
 type Data = { commit?: string; pull?: number; author?: string; repo?: string };
 const defaults = {
   commit: "a085003",
