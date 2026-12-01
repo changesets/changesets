@@ -11,9 +11,7 @@ vi.mock("node:fs", async (importOriginal) => ({
   createWriteStream: () => {
     const stream = new Writable({
       write(_chunk, _encoding, callback) {
-        callback(
-          Object.assign(new Error("no space left"), { code: "ENOSPC" }),
-        );
+        callback(Object.assign(new Error("no space left"), { code: "ENOSPC" }));
       },
     });
     process.nextTick(() => stream.emit("open"));
