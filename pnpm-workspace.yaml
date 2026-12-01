@@ -37,4 +37,4 @@ verifyDepsBeforeRun: warn
 trustPolicy: no-downgrade
 trustPolicyExclude:
   - pnpm@10.34.5
-  - tsrs
+  - tsrs@7.1.0-beta.tsrs4
