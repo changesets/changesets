@@ -7,7 +7,7 @@ import launchEditor from "launch-editor";
 // Does not exit the process if canceled but returns an empty string instead
 // This is because we often want to handle the case rather than exiting immediately
 export async function askWithEditor(initialContents = ""): Promise<string> {
-  const tmpDir = await fs.mkdtemp(tmpdir());
+  const tmpDir = await fs.mkdtemp(path.join(tmpdir(), "changeset-"));
   const tmpFile = path.join(tmpDir, "changeset.md");
 
   await fs.writeFile(tmpFile, initialContents);
