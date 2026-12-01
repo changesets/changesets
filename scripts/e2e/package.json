@@ -4,8 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "vitest run",
-    "types:check": "tsc"
+    "test": "vitest run"
   },
   "dependencies": {
     "@changesets/cli": "workspace:*",
