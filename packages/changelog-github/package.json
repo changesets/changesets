@@ -22,7 +22,7 @@
   },
   "devDependencies": {
     "@changesets/parse": "workspace:*",
-    "valibot": "^1.5.0"
+    "valibot": "catalog:"
   },
   "engines": {
     "node": "^22.11 || ^24 || >=26"
