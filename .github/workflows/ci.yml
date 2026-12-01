@@ -134,9 +134,6 @@ jobs:
           install-e2e: true
 
       - parallel:
-          - name: Lint e2e test files
-            working-directory: scripts/e2e
-            run: pnpm lint
           - name: Run E2E tests
             run: pnpm test:e2e
 
@@ -149,6 +146,7 @@ jobs:
       - uses: $/.github/actions/ci-setup
         with:
           download-dist: true
+          install-e2e: true
 
       - parallel:
           - name: Lint
