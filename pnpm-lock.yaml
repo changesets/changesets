@@ -498,9 +498,6 @@ importers:
       '@pnpm/pnpr':
         specifier: 0.1.0-alpha.22
         version: 0.1.0-alpha.22
-      '@tsconfig/node24':
-        specifier: ^24.0.5
-        version: 24.0.5
       '@types/node':
         specifier: ^26.6.5
         version: 26.6.5
@@ -1327,9 +1324,6 @@ packages:
 
   '@tsconfig/node22@22.0.7':
     resolution: {integrity: sha512-xnYM5q+HTeLm+jRBIB7Mu61OyOmNpgzPmJuhwPODSyITDPIWVK2TXxn/+O5fJ4n/P0u/gPsgSyPw/Dl3Cz/L4g==}
-
-  '@tsconfig/node24@24.0.5':
-    resolution: {integrity: sha512-DWC54fGPuhZgg3Ighg4Y/A/bA3ZdB5hnzAuv/MkQ/X85sVsBsMQxu8t7khutdYeiNksBbFdDyeqv1HSW2Zl8aA==}
 
   '@tsrs/darwin-arm64@7.1.0-beta.tsrs4':
     resolution: {integrity: sha512-Be1McQGyHipWIjnkvytZmh7Wi4YVATvTfiEuPX34kfk+W7QCtTdUUHnuLZ7bzwy8LgL9VDCmyvQtWiF3MENxBQ==}
@@ -3280,8 +3274,6 @@ snapshots:
       - react
 
   '@tsconfig/node22@22.0.7': {}
-
-  '@tsconfig/node24@24.0.5': {}
 
   '@tsrs/darwin-arm64@7.1.0-beta.tsrs4':
     optional: true

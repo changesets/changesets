@@ -21,6 +21,7 @@
     "packages/cli/bin.js",
     "docs/.vitepress/cache/**",
     "**/*.snap",
+    "scripts/e2e/**/*"
   ],
   "rules": {
     "eqeqeq": ["error", "always", { "null": "never" }],
@@ -117,13 +118,6 @@
     {
       "files": ["**/*.test.*"],
       "rules": { "typescript/require-await": "off" },
-    },
-    {
-      "files": ["scripts/e2e/**"],
-      "rules": {
-        "no-await-in-loop": "off",
-        "vitest/no-conditional-tests": "off",
-      },
     },
   ],
 }

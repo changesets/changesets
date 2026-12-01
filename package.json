@@ -25,7 +25,7 @@
     "format": "oxfmt --check",
     "format:fix": "oxfmt",
     "generate-json-schema": "node packages/config/scripts/generate-json-schema.ts",
-    "lint": "oxlint",
+    "lint": "oxlint --disable-nested-config",
     "test": "vitest",
     "test:fast": "vitest --tags-filter=!slow",
     "test:e2e": "pnpm --filter=@changesets/e2e test",

@@ -133,8 +133,12 @@ jobs:
           download-dist: true
           install-e2e: true
 
-      - name: Run E2E tests
-        run: pnpm test:e2e
+      - parallel:
+          - name: Lint e2e test files
+            working-directory: scripts/e2e
+            run: pnpm lint
+          - name: Run E2E tests
+            run: pnpm test:e2e
 
   lint:
     name: Lint
