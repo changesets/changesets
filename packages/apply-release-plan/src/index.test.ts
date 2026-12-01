@@ -3184,7 +3184,7 @@ describe("apply release plan", () => {
         );
         changedFiles = testResults.changedFiles;
       } catch (e) {
-        // eslint-disable-next-line vitest/no-conditional-expect
+        // oxlint-disable-next-line vitest/no-conditional-expect
         expect((e as Error).message).toEqual("some string probably");
 
         return;
