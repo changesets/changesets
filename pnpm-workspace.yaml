@@ -7,6 +7,10 @@ allowBuilds:
   "@pnpm/pnpr": true
   pnpm: true
 
+catalog:
+  outdent: 0.8.0
+  valibot: 1.5.0
+
 blockExoticSubdeps: true
 dedupePeers: true
 dedupePeerDependents: true
