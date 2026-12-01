@@ -127,6 +127,8 @@ export async function createPmBinEnv(
     // CI-specific tests can opt in through env when needed.
     CI: undefined,
     GITHUB_ACTIONS: undefined,
+    // Yarn gives this variable precedence over the fixture's .yarnrc.yml.
+    YARN_NPM_AUTH_TOKEN: undefined,
     // Required by ConPTY-launched processes on Windows.
     SystemRoot: process.env.SystemRoot,
     ...env,

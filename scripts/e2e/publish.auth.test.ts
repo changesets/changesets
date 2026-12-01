@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   createPkgAFixture,
   getPmBinPath,
@@ -23,6 +23,13 @@ const BAD_CLIENT_AUTH_TOKEN = "wr0ng-t0k3n";
 describe("Publish command e2e", () => {
   describe.each(pmCases)("$name", (pm) => {
     it("surfaces publish failures for bad credentials", async ({ signal }) => {
+      if (pm.name === "yarn 4") {
+        vi.stubEnv("YARN_NPM_AUTH_TOKEN", "ambient-yarn-token");
+        onTestFinished(() => {
+          vi.unstubAllEnvs();
+        });
+      }
+
       await using stack = new AsyncDisposableStack();
       const { pmBinPath } = stack.use(await getPmBinPath(pm.bins));
       const registry = stack.use(
