@@ -14,13 +14,18 @@ await generateWebsiteOgImage();
 for (const blogFileName of await fs.readdir(blogDir)) {
   if (!blogFileName.endsWith(".md") || blogFileName === "index.md") continue;
 
+  // oxlint-disable-next-line no-await-in-loop
+  await generateBlogOgImageFile(blogFileName);
+}
+
+async function generateBlogOgImageFile(blogFileName: string) {
   const blogOgOutFile = path.join(
     blogOgOutDir,
-    `${blogFileName.replace(/\.md$/, ".png")}`,
+    blogFileName.replace(/\.md$/, ".png"),
   );
   if (fss.existsSync(blogOgOutFile) && !process.argv.includes("--force")) {
     console.log(`Skipping existing: ${blogOgOutFile}`);
-    continue;
+    return;
   }
 
   const blogFilePath = path.join(blogDir, blogFileName);

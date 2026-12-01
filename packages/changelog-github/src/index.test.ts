@@ -1,7 +1,7 @@
 import * as getGithubInfo from "@changesets/get-github-info";
 import { parseChangesetFile as parse } from "@changesets/parse";
 import type { ModCompWithPackage } from "@changesets/types";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import changelogFunctions from "./index.ts";
 import { mdLink } from "./utils.ts";
 
@@ -10,10 +10,6 @@ const mockedGetGithubInfo = vi.mocked(getGithubInfo);
 
 const getReleaseLine = changelogFunctions.getReleaseLine;
 const getDependencyReleaseLine = changelogFunctions.getDependencyReleaseLine;
-
-afterEach(() => {
-  vi.unstubAllEnvs();
-});
 
 type Data = { commit?: string; pull?: number; author?: string; repo?: string };
 const defaults = {

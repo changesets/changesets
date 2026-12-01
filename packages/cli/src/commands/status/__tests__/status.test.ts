@@ -1,9 +1,11 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { stripVTControlCharacters } from "node:util";
 import * as git from "@changesets/git";
 import { gitdir, outputFile, silenceLogsInBlock } from "@changesets/test-utils";
 import type { ReleasePlan } from "@changesets/types";
 import { writeChangeset } from "@changesets/write";
+import { log } from "@clack/prompts";
 import { exec } from "tinyexec";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { status } from "../index.ts";
@@ -275,7 +277,35 @@ describe("status", { tags: ["slow"] }, () => {
     expect(process.exit).not.toHaveBeenCalled();
   });
 
-  it.todo("should respect the verbose flag", () => false);
+  it("shows the next version and changeset path only in verbose output", async () => {
+    const cwd = await gitdir({
+      "package.json": JSON.stringify({
+        private: true,
+        name: "root-pkg",
+        workspaces: ["packages/*"],
+      }),
+      "package-lock.json": "",
+      "packages/pkg-a/package.json": JSON.stringify({
+        name: "pkg-a",
+        version: "1.0.0",
+      }),
+      ".changeset/config.json": JSON.stringify({}),
+      ".changeset/quiet-owl.md":
+        '---\n"pkg-a": minor\n---\n\nThis is a summary\n',
+    });
+
+    const info = vi.spyOn(log, "info").mockImplementation(() => {});
+
+    await status({ cwd });
+    await status({ cwd, verbose: true });
+
+    expect(
+      info.mock.calls.map(([message]) => stripVTControlCharacters(message)),
+    ).toEqual([
+      "Packages to be bumped:\n- minor\n  - pkg-a",
+      "Packages to be bumped:\n- minor\n  - pkg-a -> 1.1.0\n    - .changeset/quiet-owl.md",
+    ]);
+  });
 
   it("should respect the output flag", async () => {
     const cwd = await gitdir({

@@ -1,6 +1,6 @@
 import { promiseTry } from "../ponyfills/promise-try.ts";
 
-interface PromiseQueue {
+export interface PromiseQueue {
   add: <T>(fn: () => Promise<T>) => Promise<T>;
 }
 
