@@ -1,7 +1,4 @@
-import {
-  createPromiseQueue,
-  type PromiseQueue,
-} from "../utils/createPromiseQueue.ts";
+import { createPromiseQueue } from "../utils/createPromiseQueue.ts";
 import type {
   PublishResult,
   PublishResultFailed,
@@ -9,12 +6,12 @@ import type {
 } from "./types.ts";
 
 export const NPM_REQUEST_CONCURRENCY_LIMIT = 40;
-export const npmRequestQueue: PromiseQueue = createPromiseQueue(
+export const npmRequestQueue = createPromiseQueue(
   NPM_REQUEST_CONCURRENCY_LIMIT,
 );
 
 export const NPM_PUBLISH_CONCURRENCY_LIMIT = 10;
-export const npmPublishQueue: PromiseQueue = createPromiseQueue(
+export const npmPublishQueue = createPromiseQueue(
   NPM_PUBLISH_CONCURRENCY_LIMIT,
 );
 
