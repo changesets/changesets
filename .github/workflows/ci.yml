@@ -29,7 +29,7 @@ jobs:
         run: pnpm build
 
       - name: Upload artifacts
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@v7.0.2
         with:
           # the size of the dist artifacts is not very large, so we can use better compression without a slowdown
           compression-level: 8
@@ -44,16 +44,26 @@ jobs:
     name: Lint workflows
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       actions: read # only required in private repos
       security-events: write # allow writing security events
     steps:
       - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
+      # Check every workflow for lockfile coverage and entries for removed dependencies.
+      # Runtime enforcement only checks dependencies used by onboarded workflows.
+      - name: Verify workflow lockfile
+        run: |
+          gh extension install github/gh-actions-lock --pin v0.5.0
+          gh actions-lock --verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+
       - name: Run zizmor
-        uses: zizmorcore/zizmor-action@70fb788f84895a7701f5643d103d587e460b5c99 # v0.6.3
+        uses: zizmorcore/zizmor-action@v0.8.1
         with:
           persona: pedantic
           annotations: true
@@ -106,7 +116,7 @@ jobs:
         run: pnpm test --coverage
 
       - name: Upload coverage
-        uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f # v7.0.0
+        uses: codecov/codecov-action@v7.1.1
         if: matrix.node_version == 24 && matrix.os == 'ubuntu-latest'
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
@@ -123,24 +133,12 @@ jobs:
           download-dist: true
           install-e2e: true
 
-      - name: Typecheck E2E tests
-        run: pnpm --filter=@changesets/e2e types:check
-
-      - name: Run E2E tests
-        run: pnpm test:e2e
-
-  typecheck:
-    name: Typecheck
-    needs: [build]
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: $/.github/actions/ci-setup
-        with:
-          download-dist: true
-
-      - name: Typecheck
-        run: pnpm types:check
+      - parallel:
+          - name: Lint e2e test files
+            working-directory: scripts/e2e
+            run: pnpm lint
+          - name: Run E2E tests
+            run: pnpm test:e2e
 
   lint:
     name: Lint
@@ -152,17 +150,17 @@ jobs:
         with:
           download-dist: true
 
-      - name: Lint
-        run: pnpm lint
-
-      - name: Format
-        run: pnpm format
+      - parallel:
+          - name: Lint
+            run: pnpm lint
+          - name: Format
+            run: pnpm format
 
   ci-ok:
     name: CI OK
     runs-on: ubuntu-latest
     if: always()
-    needs: [lint-workflows, build, test, e2e, typecheck, lint]
+    needs: [lint-workflows, build, test, e2e, lint]
     steps:
       - name: Exit with error if some jobs are not successful
         run: exit 1

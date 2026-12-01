@@ -77,6 +77,7 @@ export async function getCommitsThatAddFiles(
 
   do {
     // Fetch commit information for all paths we don't have yet
+    // oxlint-disable-next-line no-await-in-loop
     const commitInfos = await Promise.all(
       remaining.map(async (gitPath: string) => {
         const [commitSha, parentSha] = (
@@ -130,8 +131,10 @@ export async function getCommitsThatAddFiles(
     // a shallow clone.
 
     // Can we deepen the clone?
+    // oxlint-disable-next-line no-await-in-loop
     if (await isRepoShallow({ cwd })) {
       // Yes.
+      // oxlint-disable-next-line no-await-in-loop
       await deepenCloneBy({ by: 50, cwd });
       remaining = commitsWithMissingParents.map((p) => p.path);
     } else {
@@ -141,7 +144,7 @@ export async function getCommitsThatAddFiles(
       }
       break;
     }
-    // eslint-disable-next-line no-constant-condition
+    // oxlint-disable-next-line no-constant-condition
   } while (true);
 
   return gitPaths.map((p) => map.get(p));
@@ -335,14 +338,19 @@ export async function getCurrentCommitId({
     .trim();
 }
 
-export async function remoteTagExists(tagStr: string) {
-  const gitCmd = await exec("git", [
-    "ls-remote",
-    "--tags",
-    "origin",
-    "-l",
-    tagStr,
-  ]);
+export async function remoteTagExists(tagStr: string, cwd: string) {
+  const gitCmd = await exec(
+    "git",
+    [
+      "ls-remote",
+      "--tags",
+      "origin",
+      // the short form is matched against a suffix of the ref name, so `pkg@1.0.0`
+      // would also find `@scope/pkg@1.0.0` — the full ref has to be matched instead
+      `refs/tags/${tagStr}`,
+    ],
+    { nodeOptions: { cwd } },
+  );
   const output = gitCmd.stdout.toString().trim();
   const tagExists = !!output;
   return tagExists;

@@ -1,6 +1,6 @@
 {
   "name": "@changesets/changelog-github",
-  "version": "1.0.1",
+  "version": "2.0.0",
   "description": "A changelog entry generator for GitHub that links to commits, PRs and users",
   "license": "MIT",
   "repository": {
@@ -21,9 +21,13 @@
     "@changesets/types": "workspace:^"
   },
   "devDependencies": {
-    "@changesets/parse": "workspace:*"
+    "@changesets/parse": "workspace:*",
+    "valibot": "^1.5.0"
   },
   "engines": {
     "node": "^22.11 || ^24 || >=26"
+  },
+  "inlinedDependencies": {
+    "valibot": "1.5.0"
   }
 }

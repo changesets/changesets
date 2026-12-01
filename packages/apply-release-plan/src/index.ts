@@ -2,28 +2,24 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { defaultConfig } from "@changesets/config";
-import {
-  defaultDetectOrder,
-  detect as detectFormatter,
-  format,
-} from "@changesets/format";
+import { detect as detectFormatter, format } from "@changesets/format";
 import * as git from "@changesets/git";
 import { shouldSkipPackage } from "@changesets/should-skip-package";
 import type {
   ChangelogFunctions,
   ComprehensiveRelease,
-  Packages,
   Config,
   ModCompWithPackage,
   NewChangeset,
+  Packages,
   ReleasePlan,
 } from "@changesets/types";
 import { resolve } from "import-meta-resolve";
 import { editJson, type EditJsonOperation } from "./edit-json.ts";
 import { getChangelogEntry } from "./get-changelog-entry.ts";
 import {
-  getDependencyVersionEdits,
   type DependencyUpdateOptions,
+  getDependencyVersionEdits,
 } from "./version-package.ts";
 
 function importResolveFromDir(specifier: string, dir: string) {
@@ -50,8 +46,6 @@ async function getFormatter(
     config === "auto"
       ? await detectFormatter({
           cwd,
-          // Biome doesn't support formatting markdown files
-          order: defaultDetectOrder.filter((f) => f !== "biome"),
         })
       : config;
   if (!formatter) return async () => {};
@@ -148,6 +142,7 @@ export async function applyReleasePlan(
     if (newVersion != null) {
       pkgJsonEdits.push({ keys: ["version"], value: newVersion });
     }
+    // oxlint-disable-next-line no-await-in-loop
     const pkgJsonPath = await updatePackageJson(dir, pkgJsonEdits);
     if (pkgJsonPath) {
       touchedFiles.push(pkgJsonPath);
@@ -155,6 +150,7 @@ export async function applyReleasePlan(
 
     if (changelog && changelog.length > 0) {
       const changelogPath = path.resolve(dir, "CHANGELOG.md");
+      // oxlint-disable-next-line no-await-in-loop
       await updateChangelog(changelogPath, changelog, name);
       touchedFiles.push(changelogPath);
       filesToFormat.push(changelogPath);
@@ -235,13 +231,17 @@ export async function applyReleasePlan(
   return touchedFiles;
 }
 
+type ReleaseWithChangelog = ModCompWithPackage & {
+  changelog: string | null;
+};
+
 async function getNewChangelogEntry(
   releasesWithPackage: ModCompWithPackage[],
   changesets: NewChangeset[],
   config: Config,
   cwd: string,
   contextDir: string,
-) {
+): Promise<ReleaseWithChangelog[]> {
   if (!config.changelog) {
     return Promise.resolve(
       releasesWithPackage.map((release) => ({
@@ -251,12 +251,7 @@ async function getNewChangelogEntry(
     );
   }
 
-  let getChangelogFuncs: ChangelogFunctions = {
-    getReleaseLine: () => Promise.resolve(""),
-    getDependencyReleaseLine: () => Promise.resolve(""),
-  };
-
-  const changelogOpts = config.changelog[1];
+  const changelogFormatterOptions = config.changelog[1];
   const changesetPath = path.join(cwd, ".changeset");
   let changelogPath;
 
@@ -276,13 +271,12 @@ async function getNewChangelogEntry(
     }
   }
   if (
-    typeof possibleChangelogFunc.getReleaseLine === "function" &&
-    typeof possibleChangelogFunc.getDependencyReleaseLine === "function"
+    typeof possibleChangelogFunc.getReleaseLine !== "function" ||
+    typeof possibleChangelogFunc.getDependencyReleaseLine !== "function"
   ) {
-    getChangelogFuncs = possibleChangelogFunc;
-  } else {
     throw new Error("Could not resolve changelog generation functions");
   }
+  const getChangelogFuncs: ChangelogFunctions = possibleChangelogFunc;
 
   const commits = await getCommitsThatAddChangesets(
     changesets.map((cs) => cs.id),
@@ -301,7 +295,7 @@ async function getNewChangelogEntry(
         releasesWithPackage,
         moddedChangesets,
         getChangelogFuncs,
-        changelogOpts,
+        changelogFormatterOptions,
         {
           updateInternalDependencies: config.updateInternalDependencies,
           onlyUpdatePeerDependentsWhenOutOfRange:

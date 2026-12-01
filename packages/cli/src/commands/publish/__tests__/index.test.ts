@@ -5,7 +5,7 @@ import * as git from "@changesets/git";
 import { silenceLogsInBlock, stubIsTTY, testdir } from "@changesets/test-utils";
 import type { Config } from "@changesets/types";
 import { exec } from "tinyexec";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { publish as publishCommand } from "../index.ts";
 
 const mockedLogger = vi.hoisted(() => ({
@@ -62,11 +62,6 @@ function mockExecImplementation(
 
 describe("Publish command", () => {
   silenceLogsInBlock();
-
-  afterEach(() => {
-    vi.clearAllMocks();
-    vi.unstubAllEnvs();
-  });
 
   it("does not tag ignored private packages", async () => {
     const cwd = await testdir({

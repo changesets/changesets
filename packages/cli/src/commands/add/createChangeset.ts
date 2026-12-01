@@ -200,6 +200,7 @@ export async function createChangeset(
       // of packages.
       const pkgJson = pkgJsonsByName.get(pkgName)!;
 
+      // oxlint-disable-next-line no-await-in-loop
       const shouldReleaseFirstMajor = await confirmMajorRelease(pkgJson);
       if (shouldReleaseFirstMajor) {
         pkgsLeftToGetBumpTypeFor.delete(pkgName);
@@ -292,9 +293,9 @@ ${c.gray(patchBumpedPackages.join(", "))}
       }
     } catch {
       summary = await cli.askQuestion(
-        `${c.red(
+        c.red(
           "An error happened using external editor. Please type your summary here:",
-        )}`,
+        ),
         { notEmpty: true },
       );
     }

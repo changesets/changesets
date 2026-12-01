@@ -65,6 +65,7 @@ export const WrittenConfigSchema = v.object({
       v.literal("prettier"),
       v.literal("oxfmt"),
       v.literal("deno"),
+      v.literal("biome"),
       v.literal("dprint"),
       v.literal(false),
     ]),
@@ -102,6 +103,11 @@ export const WrittenConfigSchema = v.object({
     ]),
     "Opt in to tracking non-npm / private packages",
     {},
+  ),
+  stagedPublishing: rootKey(
+    v.boolean(),
+    "Stages packages for approval instead of publishing them immediately.",
+    false,
   ),
   bumpVersionsWithWorkspaceProtocolOnly: rootKey(
     v.boolean(),

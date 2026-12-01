@@ -42,6 +42,9 @@
           "const": "deno"
         },
         {
+          "const": "biome"
+        },
+        {
           "const": "dprint"
         },
         {
@@ -127,6 +130,11 @@
       ],
       "description": "Opt in to tracking non-npm / private packages",
       "default": {}
+    },
+    "stagedPublishing": {
+      "type": "boolean",
+      "description": "Stages packages for approval instead of publishing them immediately.",
+      "default": false
     },
     "bumpVersionsWithWorkspaceProtocolOnly": {
       "type": "boolean",

@@ -39,7 +39,7 @@ function normalizeOptions(
         ? v.map(String)
         : [
             // those won't actually be objects and we want to stringify other primitive types
-            // eslint-disable-next-line @typescript-eslint/no-base-to-string
+            // oxlint-disable-next-line typescript/no-base-to-string
             String(v),
           ];
       options[key] = values.flatMap((value) =>
@@ -124,6 +124,7 @@ cli
   .option("--tag <name>", "Publish with the given npm dist-tag")
   .option("--from-pack-dir <dir>", "Publish from a packed output directory")
   .option("--git-tag", "Create a git tag for the release", { default: true })
+  .option("--stage", "Stage packages for approval instead of publishing")
   .action(async (options) => {
     withEnvOptions(normalizeOptions(options));
     const { publish } = await import("./commands/publish/index.ts");

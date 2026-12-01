@@ -1,4 +1,4 @@
-export function* streamNdjson(output: string): Generator<unknown> {
+export function* streamNdjson(output: string): Generator {
   let lineStart = 0;
   while (lineStart <= output.length) {
     let lineEnd = output.indexOf("\n", lineStart);

@@ -1,6 +1,6 @@
 {
   "name": "@changesets/parse",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Parse a changeset file's contents into a usable json object",
   "license": "MIT",
   "repository": {
@@ -21,9 +21,13 @@
     "yaml": "^2.9.0"
   },
   "devDependencies": {
-    "outdent": "^0.8.0"
+    "outdent": "^0.8.0",
+    "valibot": "^1.5.0"
   },
   "engines": {
     "node": "^22.11 || ^24 || >=26"
+  },
+  "inlinedDependencies": {
+    "valibot": "1.5.0"
   }
 }
