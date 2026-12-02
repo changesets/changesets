@@ -154,6 +154,6 @@ describe("sortChangelogEntries", () => {
         private: false,
       },
     ];
-    expect(things.sort(sortChangelogEntries)).toMatchSnapshot();
+    expect(things.toSorted(sortChangelogEntries)).toMatchSnapshot();
   });
 });

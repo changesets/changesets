@@ -39,7 +39,7 @@ function normalizeOptions(
         ? v.map(String)
         : [
             // those won't actually be objects and we want to stringify other primitive types
-            // eslint-disable-next-line @typescript-eslint/no-base-to-string
+            // oxlint-disable-next-line typescript/no-base-to-string
             String(v),
           ];
       options[key] = values.flatMap((value) =>

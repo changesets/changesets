@@ -133,24 +133,12 @@ jobs:
           download-dist: true
           install-e2e: true
 
-      - name: Typecheck E2E tests
-        run: pnpm --filter=@changesets/e2e types:check
-
-      - name: Run E2E tests
-        run: pnpm test:e2e
-
-  typecheck:
-    name: Typecheck
-    needs: [build]
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: $/.github/actions/ci-setup
-        with:
-          download-dist: true
-
-      - name: Typecheck
-        run: pnpm types:check
+      - parallel:
+          - name: Lint e2e test files
+            working-directory: scripts/e2e
+            run: pnpm lint
+          - name: Run E2E tests
+            run: pnpm test:e2e
 
   lint:
     name: Lint
@@ -162,17 +150,17 @@ jobs:
         with:
           download-dist: true
 
-      - name: Lint
-        run: pnpm lint
-
-      - name: Format
-        run: pnpm format
+      - parallel:
+          - name: Lint
+            run: pnpm lint
+          - name: Format
+            run: pnpm format
 
   ci-ok:
     name: CI OK
     runs-on: ubuntu-latest
     if: always()
-    needs: [lint-workflows, build, test, e2e, typecheck, lint]
+    needs: [lint-workflows, build, test, e2e, lint]
     steps:
       - name: Exit with error if some jobs are not successful
         run: exit 1

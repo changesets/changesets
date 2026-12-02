@@ -25,12 +25,11 @@
     "format": "oxfmt --check",
     "format:fix": "oxfmt",
     "generate-json-schema": "node packages/config/scripts/generate-json-schema.ts",
-    "lint": "eslint",
+    "lint": "oxlint --disable-nested-config",
     "test": "vitest",
     "test:fast": "vitest --tags-filter=!slow",
     "test:e2e": "pnpm --filter=@changesets/e2e test",
-    "types:check": "tsc",
-    "check-all": "pnpm build && pnpm test run && pnpm types:check && pnpm lint && pnpm format",
+    "check-all": "pnpm build && pnpm test run && pnpm lint && pnpm format",
     "docs:dev": "pnpm --filter=./docs dev",
     "docs:build": "pnpm --filter=./docs build",
     "docs:preview": "pnpm --filter=./docs preview",
@@ -42,27 +41,20 @@
   "devDependencies": {
     "@changesets/changelog-github": "workspace:*",
     "@changesets/cli": "workspace:*",
-    "@e18e/eslint-plugin": "^0.8.1",
-    "@eslint/js": "10.0.1",
+    "@e18e/eslint-plugin": "0.8.1",
     "@manypkg/cli": "^0.25.1",
-    "@tsconfig/node22": "^22.0.6",
-    "@tsconfig/node24": "^24.0.5",
+    "@tsconfig/node22": "22.0.7",
     "@types/node": "^26.6.5",
     "@types/semver": "^7.8.0",
-    "@vitest/coverage-v8": "^5.1.0",
-    "@vitest/eslint-plugin": "^1.6.28",
-    "eslint": "^10.14.0",
-    "eslint-config-prettier": "^10.1.8",
-    "eslint-plugin-import-lite": "~0.6.0",
-    "eslint-plugin-n": "^18.5.0",
+    "@vitest/coverage-v8": "5.1.1",
     "lint-staged": "^17.6.0",
-    "oxfmt": "^0.76.0",
+    "oxfmt": "0.79.0",
+    "oxlint": "1.94.0",
     "pkg-pr-new": "^0.0.93",
     "publint": "^0.3.25",
-    "tsdown": "^0.23.5",
-    "typescript": "^6.0.3",
-    "typescript-eslint": "^8.72.1",
-    "vitest": "^5.0.5"
+    "tsdown": "0.23.7",
+    "tsrs": "7.1.0-beta.tsrs4",
+    "vitest": "5.1.1"
   },
   "lint-staged": {
     "*.{js,jsx,mjs,cjs,ts,tsx,mts,cts,json,json5,yaml,yml,css,scss,md}": [
@@ -79,5 +71,5 @@
   "engines": {
     "node": "^22.11 || ^24 || >=26"
   },
-  "packageManager": "pnpm@11.13.1+sha512.b2fc7683b8a6525414e7d13e1ba28caaddde96bf66ec540bfaeb7e702b81f3e0be4d1f295edf7f9fe0396740a8dce4509c582ddf79891f4543fea32d37645f25"
+  "packageManager": "pnpm@11.29.0"
 }

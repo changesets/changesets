@@ -176,7 +176,7 @@ const alsoSkipDependentsOfSkipped: Rule = ({ packages, config, errors }) => {
 const noPrivateTagWithoutPrivateVersion: Rule = ({ config, errors }) => {
   const { version, tag } = config.privatePackages;
 
-  if (version === false && tag === true) {
+  if (!version && tag) {
     errors.push(
       `privatePackages: Invalid combination: "tag" is set to "true" but "version" is set to "false".`,
     );
