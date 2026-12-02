@@ -30,6 +30,7 @@ export async function createGitTags(
   const newTags: TagReleaseEntry[] = [];
   for (const entry of untagged) {
     const tagName = buildGitTag(opts.packages.tool, entry, opts.gitTagFormat);
+    // oxlint-disable-next-line no-await-in-loop
     await git.tag(tagName, opts.packages.rootDir);
     opts.reporter?.write({
       type: "git-tag",

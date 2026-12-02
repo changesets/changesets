@@ -12,7 +12,6 @@ beforeEach(() => {
 
 afterEach(() => {
   clearCache();
-  vi.unstubAllEnvs();
   nock.cleanAll();
   nock.enableNetConnect();
 });

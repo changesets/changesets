@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { cli } from "./cli.ts";
 import { add } from "./commands/add/index.ts";
 import { gitTag } from "./commands/git-tag/index.ts";
@@ -19,10 +19,6 @@ vi.mock("./commands/pack/index.ts");
 vi.mock("./commands/status/index.ts");
 vi.mock("./commands/git-tag/index.ts");
 vi.mock("./commands/pre/index.ts");
-
-afterEach(() => {
-  vi.unstubAllEnvs();
-});
 
 interface CommandTest {
   command: string;
@@ -196,6 +192,14 @@ const tests: CommandTest[] = [
           output: "output.ndjson",
         },
       },
+      {
+        args: ["--stage"],
+        options: { gitTag: true, stage: true },
+      },
+      {
+        args: ["--no-stage"],
+        options: { gitTag: true, stage: false },
+      },
     ],
   },
   {
@@ -311,20 +315,22 @@ const tests: CommandTest[] = [
 
 for (const { command, fn, cases } of tests) {
   describe(`changeset ${command}`, () => {
-    for (const { args, options, env } of cases) {
-      test(`${args.join(" ") || "<no args>"}`, async () => {
-        vi.clearAllMocks();
-        if (env) {
-          for (const [name, value] of Object.entries(env)) {
-            vi.stubEnv(name, value);
-          }
+    const rows = cases.map((entry) => ({
+      ...entry,
+      title: entry.args.join(" ") || "<no args>",
+    }));
+    test.each(rows)("$title", async ({ args, options, env }) => {
+      vi.clearAllMocks();
+      if (env) {
+        for (const [name, value] of Object.entries(env)) {
+          vi.stubEnv(name, value);
         }
-        cli.parse(["node", "changeset", command, ...args], { run: false });
-        await cli.runMatchedCommand();
+      }
+      cli.parse(["node", "changeset", command, ...args], { run: false });
+      await cli.runMatchedCommand();
 
-        expect(fn).toHaveBeenCalledTimes(1);
-        expect(fn).toHaveBeenCalledWith(options);
-      });
-    }
+      expect(fn).toHaveBeenCalledTimes(1);
+      expect(fn).toHaveBeenCalledWith(options);
+    });
   });
 }

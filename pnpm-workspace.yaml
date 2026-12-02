@@ -12,10 +12,22 @@ dedupePeers: true
 dedupePeerDependents: true
 
 minimumReleaseAge: 10080
+minimumReleaseAgeExclude:
+  - "@pnpm/pnpr@0.1.0-alpha.22"
+  - "@pnpm/pnpr.darwin-arm64@0.1.0-alpha.22"
+  - "@pnpm/pnpr.darwin-x64@0.1.0-alpha.22"
+  - "@pnpm/pnpr.linux-arm64-musl@0.1.0-alpha.22"
+  - "@pnpm/pnpr.linux-arm64@0.1.0-alpha.22"
+  - "@pnpm/pnpr.linux-x64-musl@0.1.0-alpha.22"
+  - "@pnpm/pnpr.linux-x64@0.1.0-alpha.22"
+  - "@pnpm/pnpr.win32-arm64@0.1.0-alpha.22"
+  - "@pnpm/pnpr.win32-x64@0.1.0-alpha.22"
+  - vite@8.4.0
 
 overrides:
   "vitepress>@docsearch/js": "-"
   "vitepress>@docsearch/sidepanel-js": "-"
+  vite: 8.4.0
 
 shellEmulator: true
 
@@ -25,3 +37,4 @@ verifyDepsBeforeRun: warn
 trustPolicy: no-downgrade
 trustPolicyExclude:
   - pnpm@10.34.5
+  - tsrs@7.1.0-beta.tsrs4

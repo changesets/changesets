@@ -54,6 +54,7 @@ describe("readConfig", () => {
         "snapshot": {
           "useCalculatedVersion": false,
         },
+        "stagedPublishing": false,
         "updateInternalDependencies": "patch",
       }
     `);
@@ -135,6 +136,7 @@ describe("defaultConfig", () => {
         "snapshot": {
           "useCalculatedVersion": false,
         },
+        "stagedPublishing": false,
         "updateInternalDependencies": "patch",
       }
     `);
@@ -624,7 +626,7 @@ describe("validateConfig", () => {
 
         const result = validateConfig(config, packages);
 
-        /* eslint-disable vitest/no-conditional-expect */
+        /* oxlint-disable vitest/no-conditional-expect */
         if (errors != null) {
           expect(result.errors).not.toStrictEqual([]);
           for (let i = 0; i < errors.length; i++) {
@@ -642,7 +644,7 @@ describe("validateConfig", () => {
         } else {
           expect(result.warnings).toStrictEqual([]);
         }
-        /* eslint-enable vitest/no-conditional-expect */
+        /* oxlint-enable vitest/no-conditional-expect */
       },
     );
   });

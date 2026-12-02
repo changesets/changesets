@@ -134,6 +134,7 @@ You can then run ${c.cyan("changeset version")} again to do a normal release.
     // Note, git gets angry if you try and have two git actions running at once
     // So we need to be careful that these iterations are properly sequential
     while ((touchedFile = touchedFiles.shift())) {
+      // oxlint-disable-next-line no-await-in-loop
       await git.add(path.relative(cwd, touchedFile), cwd);
     }
 
