@@ -128,8 +128,8 @@ jobs:
     timeout-minutes: 20
     strategy:
       matrix:
-        shardIndex: [1, 2, 3, 4]
-        shardTotal: [4]
+        shardIndex: [1, 2, 3]
+        shardTotal: [3]
     steps:
       - uses: $/.github/actions/ci-setup
         with:
@@ -194,7 +194,7 @@ jobs:
     name: CI OK
     runs-on: ubuntu-latest
     if: always()
-    needs: [lint-workflows, build, test, e2e, lint]
+    needs: [lint-workflows, build, test, e2e-reports, lint]
     steps:
       - name: Exit with error if some jobs are not successful
         run: exit 1
