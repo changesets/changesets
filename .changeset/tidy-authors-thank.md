@@ -2,4 +2,4 @@
 "@changesets/changelog-github": patch
 ---
 
-Separate multiple `author` overrides with a comma and a space in the changelog thanks line, as before the frontmatter metadata change.
+Added back the lost space between authors in generated changelogs (`Thanks @foo,@bar` -> `@foo, @bar`)
