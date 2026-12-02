@@ -1,9 +1,10 @@
 import { execFile, type ExecException } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { once } from "node:events";
+import { addAbortListener, once } from "node:events";
 import fs from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
+import { createInterface } from "node:readline";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { setTimeout } from "node:timers/promises";
@@ -12,13 +13,15 @@ import { expect } from "vitest";
 import {
   createTempDir,
   e2ePackageRoot,
-  getFreePort,
   type TestRegistryConfig,
 } from "./e2e-utils.ts";
 import {
   getPackageTarballFilename,
   packTarball,
 } from "./publish-test-fixtures.ts";
+
+// Keep pnpr-generated links distinct from requests to the proxy's registry root.
+const pnprPublicPath = "/-/pnpr/";
 
 type RegistryRequestRecord = {
   bodyJson?: unknown;
@@ -107,9 +110,9 @@ function getAuthRequirement(
   return scope ? config.scopes?.[scope] : undefined;
 }
 
-function tryParseJson(input: Buffer) {
+function tryParseJson(input: string): unknown {
   try {
-    return JSON.parse(input.toString("utf8"));
+    return JSON.parse(input);
   } catch {
     return undefined;
   }
@@ -160,7 +163,7 @@ async function recordRequestBody(
   const body = Buffer.from(await request.clone().arrayBuffer());
   record.bodyLength = body.byteLength;
   if (/^application\/json\b/i.test(request.headers.get("content-type") ?? "")) {
-    record.bodyJson = tryParseJson(body);
+    record.bodyJson = tryParseJson(body.toString("utf8"));
   }
   return record.bodyJson;
 }
@@ -183,7 +186,9 @@ async function writeResponse(res: http.ServerResponse, response: Response) {
   }
 }
 
-function createWebServer(handler: (request: Request) => Promise<Response>) {
+function createWebServer(
+  handler: (request: Request) => Response | Promise<Response>,
+) {
   return http.createServer((req, res) => {
     void (async () => {
       try {
@@ -233,27 +238,6 @@ export async function fetchPackument(
   );
   expect.soft(response.status).toBe(200);
   return response.json();
-}
-
-async function waitForRegistry(url: string, signal: AbortSignal) {
-  let lastError: unknown;
-  for (let attempt = 0; attempt < 50; attempt++) {
-    signal.throwIfAborted();
-    try {
-      const response = await fetch(url, {
-        method: "HEAD",
-        signal: AbortSignal.any([signal, AbortSignal.timeout(250)]),
-      });
-      if (response.status < 500) return;
-    } catch (error) {
-      signal.throwIfAborted();
-      lastError = error;
-    }
-    await setTimeout(100, undefined, { signal });
-  }
-  throw new Error(`Timed out waiting for pnpr at ${url}`, {
-    cause: lastError,
-  });
 }
 
 async function createPnprUser(pnprUrl: string, signal: AbortSignal) {
@@ -496,7 +480,7 @@ function execChild(
   };
 }
 
-async function createPnprRegistry(signal: AbortSignal) {
+async function createPnprRegistry(publicUrl: string, signal: AbortSignal) {
   signal.throwIfAborted();
   await using stack = new AsyncDisposableStack();
   const root = stack.use(await createTempDir("changesets-pnpr-"));
@@ -505,12 +489,6 @@ async function createPnprRegistry(signal: AbortSignal) {
   const registries = path.join(root.path, "registries.yaml");
   const grants = path.join(root.path, "grants.yaml");
   const pnprBin = path.join(e2ePackageRoot, "node_modules", ".bin", "pnpr");
-  // pnpr accepts `--listen 127.0.0.1:0`, but it currently doesn't expose the
-  // actual bound port to the parent process, and its default/public tarball
-  // URLs are derived from the configured address (`:0`) rather than the bound
-  // listener address. Precompute for now so `--public-url` is usable.
-  const port = await getFreePort();
-  const url = `http://127.0.0.1:${port}/`;
   await fs.mkdir(storage);
   await fs.writeFile(
     config,
@@ -523,7 +501,7 @@ auth:
 ui:
   enabled: false
 log:
-  format: pretty
+  format: json
   level: error
 `.trimStart(),
   );
@@ -569,15 +547,20 @@ grants:
         "--config",
         config,
         "--listen",
-        `127.0.0.1:${port}`,
+        "127.0.0.1:0",
         "--storage",
         storage,
         "--public-url",
-        url,
+        publicUrl,
       ],
       {
         nodeOptions: {
           cwd: e2ePackageRoot,
+          // Always enable the startup event, regardless of the shell's RUST_LOG.
+          env: {
+            ...process.env,
+            RUST_LOG: "error,pnpr::server::lifecycle=info",
+          },
           stdio: ["ignore", "pipe", "pipe"],
         },
       },
@@ -596,42 +579,61 @@ grants:
   pnprStderr.setEncoding("utf8");
   pnprStderr.on("data", collectOutput);
 
-  const startupFailure = Promise.withResolvers<never>();
-  const rejectStartupOnError = (error: Error) => {
-    startupFailure.reject(error);
-  };
-  const rejectStartupOnExit = (
+  const listening = Promise.withResolvers<string>();
+  const lines = createInterface({ input: pnprStdout, crlfDelay: Infinity });
+  lines.on("line", (line) => {
+    const event = tryParseJson(line) as
+      | {
+          fields?: { message?: unknown; listen?: unknown };
+        }
+      | null
+      | undefined;
+    const address = event?.fields?.listen;
+    if (
+      event?.fields?.message === "pnpr listening" &&
+      typeof address === "string" &&
+      /^127\.0\.0\.1:[1-9]\d{0,4}$/.test(address)
+    ) {
+      listening.resolve(address);
+    }
+  });
+  const rejectStartupOnClose = (
     code: number | null,
     signal: NodeJS.Signals | null,
   ) => {
-    startupFailure.reject(
+    listening.reject(
       new Error(`pnpr exited before startup: ${code ?? signal}\n${output}`),
     );
   };
-  pnprProcess.once("error", rejectStartupOnError);
-  pnprProcess.once("exit", rejectStartupOnExit);
-  if (pnprProcess.exitCode != null || pnprProcess.signalCode != null) {
-    rejectStartupOnExit(pnprProcess.exitCode, pnprProcess.signalCode);
-  }
+  pnprProcess.once("error", listening.reject);
+  pnprProcess.once("close", rejectStartupOnClose);
+  using _abortListener = addAbortListener(
+    AbortSignal.any([signal, AbortSignal.timeout(5_000)]),
+    () => {
+      listening.reject(
+        signal.aborted
+          ? signal.reason
+          : new Error(`Timed out waiting for pnpr to listen\n${output}`),
+      );
+    },
+  );
 
-  const readiness = new AbortController();
+  let address: string;
   try {
-    await Promise.race([
-      waitForRegistry(url, AbortSignal.any([signal, readiness.signal])),
-      startupFailure.promise,
-    ]);
+    address = await listening.promise;
   } finally {
-    readiness.abort();
-    pnprProcess.removeListener("error", rejectStartupOnError);
-    pnprProcess.removeListener("exit", rejectStartupOnExit);
+    lines.close();
+    pnprProcess.removeListener("error", listening.reject);
+    pnprProcess.removeListener("close", rejectStartupOnClose);
     pnprStdout.removeListener("data", collectOutput);
+    pnprStdout.resume();
     pnprStderr.removeListener("data", collectOutput);
   }
 
   signal.throwIfAborted();
   const cleanup = stack.move();
   return {
-    url: new URL("npm/", url).href,
+    url: `http://${address}/npm/`,
     async [Symbol.asyncDispose]() {
       await cleanup[Symbol.asyncDispose]();
     },
@@ -640,10 +642,11 @@ grants:
 
 async function fetchPnpr(pnprUrl: string, request: Request): Promise<Response> {
   const requestUrl = new URL(request.url);
-  const upstream = new URL(
-    `${requestUrl.pathname.slice(1)}${requestUrl.search}`,
-    pnprUrl,
-  );
+  const upstream = new URL(pnprUrl);
+  upstream.pathname = requestUrl.pathname.startsWith(pnprPublicPath)
+    ? requestUrl.pathname.slice(pnprPublicPath.length)
+    : `${upstream.pathname}${requestUrl.pathname.slice(1)}`;
+  upstream.search = requestUrl.search;
   const headers = new Headers(request.headers);
   headers.set("host", upstream.host);
   headers.delete("content-length");
@@ -660,14 +663,14 @@ async function fetchPnpr(pnprUrl: string, request: Request): Promise<Response> {
   }
 }
 
-async function createAuthProxy(
+function createAuthProxy(
   pnprUrl: string,
   pnprToken: string,
   config: RegistryProxyConfig = {},
 ) {
   const requests: RegistryRequestRecord[] = [];
 
-  const server = createWebServer(async (webRequest) => {
+  async function handler(webRequest: Request) {
     const url = new URL(webRequest.url);
     const pathname = decodeURIComponent(url.pathname);
     const packageName = getPackageName(pathname);
@@ -773,32 +776,9 @@ async function createAuthProxy(
       request.stageId = body.stageId;
     }
     return response;
-  });
-
-  await new Promise<void>((resolve) => {
-    server.listen(0, "127.0.0.1", resolve);
-  });
-
-  const address = server.address();
-  if (!address || typeof address === "string") {
-    throw new Error("Expected proxy server to listen on a TCP port");
   }
 
-  return {
-    requests,
-    url: `http://127.0.0.1:${address.port}/`,
-    [Symbol.asyncDispose]: () =>
-      new Promise<void>((resolve, reject) => {
-        server.closeAllConnections();
-        server.close((error) => {
-          if (error) {
-            reject(error);
-            return;
-          }
-          resolve();
-        });
-      }),
-  };
+  return { handler, requests };
 }
 
 export async function createTestRegistry({
@@ -812,23 +792,51 @@ export async function createTestRegistry({
   packages?: SeedRegistryState;
   signal: AbortSignal;
 }): Promise<TestRegistry> {
+  signal.throwIfAborted();
   await using stack = new AsyncDisposableStack();
-  const pnpr = stack.use(await createPnprRegistry(signal));
+  // Close the proxy before shutting down its backend.
+  const pnprStack = stack.use(new AsyncDisposableStack());
+  let handleRequest: ((request: Request) => Promise<Response>) | null = null;
+  const server = createWebServer(
+    (request) =>
+      handleRequest?.(request) ??
+      new Response("Service Unavailable", { status: 503 }),
+  );
+  const listening = once(server, "listening");
+  server.listen(0, "127.0.0.1");
+  await listening;
+  stack.defer(async () => {
+    const closed = server[Symbol.asyncDispose]();
+    server.closeAllConnections();
+    await closed;
+  });
+  const address = server.address();
+  if (!address || typeof address === "string") {
+    throw new Error("Expected proxy server to listen on a TCP port");
+  }
+  const host = `127.0.0.1:${address.port}`;
+  const url = `http://${host}/`;
+
+  const pnpr = pnprStack.use(
+    await createPnprRegistry(new URL(pnprPublicPath, url).href, signal),
+  );
   const pnprToken = await createPnprUser(pnpr.url, signal);
   for (const [packageName, state] of Object.entries(packages)) {
     await seedPackage(pnpr.url, pnprToken, packageName, state, signal);
   }
   signal.throwIfAborted();
-  const proxy = stack.use(
-    await createAuthProxy(pnpr.url, pnprToken, { auth, middleware }),
-  );
+  const { handler, requests } = createAuthProxy(pnpr.url, pnprToken, {
+    auth,
+    middleware,
+  });
+  handleRequest = handler;
   const cleanup = stack.move();
 
   return {
-    host: new URL(proxy.url).host,
+    host,
     pnprToken,
-    requests: proxy.requests,
-    url: proxy.url,
+    requests,
+    url,
     async [Symbol.asyncDispose]() {
       await cleanup[Symbol.asyncDispose]();
     },
