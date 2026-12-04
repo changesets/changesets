@@ -182,6 +182,17 @@ describe("data overrides", () => {
     await expect(promise).resolves.not.toContain("Thanks [foo]");
   });
 
+  it("separates multiple author overrides with a comma and a space", async () => {
+    const promise = getReleaseLine(
+      createChangeset({ frontmatter: `_:\n  author: [foo, bar]` }),
+      "minor",
+      defaultRepo,
+    );
+    await expect(promise).resolves.toContain(
+      "Thanks [@foo](https://github.com/foo), [@bar](https://github.com/bar)!",
+    );
+  });
+
   it("extracts and uses commit override", async () => {
     const promise = getReleaseLine(
       createChangeset({ frontmatter: `_:\n  commit: abcdefg` }),

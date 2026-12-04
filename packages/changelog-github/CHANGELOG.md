@@ -1,5 +1,11 @@
 # @changesets/changelog-github
 
+## 2.0.1
+
+### Patch Changes
+
+- [#2419](https://github.com/changesets/changesets/pull/2419) [`431986b`](https://github.com/changesets/changesets/commit/431986b8a608e649a1bd051244dc08624352aadf) Thanks [@phatstraws](https://github.com/phatstraws)! - Added back the lost space between authors in generated changelogs (`Thanks @foo,@bar` -> `@foo, @bar`)
+
 ## 2.0.0
 
 ### Major Changes
