@@ -1,5 +1,13 @@
 # @changesets/cli
 
+## 3.2.0
+
+### Minor Changes
+
+- [#2392](https://github.com/changesets/changesets/pull/2392) [`38ee0a8`](https://github.com/changesets/changesets/commit/38ee0a85bbf6975e1846a97013e370c1aec790df) Thanks [@beeequeue](https://github.com/beeequeue)! - Added `--allow-no-changes` to the `status` and `version` commands, which makes them exit with code 0 if no changesets are found.
+
+  _This should make them behave how they did in v2._
+
 ## 3.1.0
 
 ### Minor Changes
