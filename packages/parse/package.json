@@ -21,8 +21,8 @@
     "yaml": "^2.9.0"
   },
   "devDependencies": {
-    "outdent": "^0.8.0",
-    "valibot": "^1.5.0"
+    "outdent": "catalog:",
+    "valibot": "catalog:"
   },
   "engines": {
     "node": "^22.11 || ^24 || >=26"
