@@ -28,7 +28,13 @@ export async function generateJsonSchema(write = true): Promise<string> {
 
   if (write) {
     const packageRoot = path.resolve(import.meta.dirname, "..");
-    await fs.writeFile(path.join(packageRoot, "schema.json"), result.code);
+    await Promise.all([
+      fs.writeFile(path.join(packageRoot, "schema.json"), result.code),
+      fs.writeFile(
+        path.resolve(packageRoot, "../cli/schema.json"),
+        result.code,
+      ),
+    ]);
   }
 
   return result.code;

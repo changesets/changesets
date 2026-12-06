@@ -21,7 +21,8 @@
   "files": [
     "default-files",
     "dist",
-    "bin.js"
+    "bin.js",
+    "schema.json"
   ],
   "type": "module",
   "exports": {
@@ -29,7 +30,8 @@
     "./changelog": "./dist/changelog.mjs",
     "./commit": "./dist/commit/index.mjs",
     "./package.json": "./package.json",
-    "./bin.js": "./bin.js"
+    "./bin.js": "./bin.js",
+    "./schema.json": "./schema.json"
   },
   "dependencies": {
     "@changesets/apply-release-plan": "workspace:^",

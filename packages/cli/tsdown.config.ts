@@ -7,6 +7,7 @@ export default defineConfig({
   exports: {
     customExports: {
       "./bin.js": "./bin.js",
+      "./schema.json": "./schema.json",
     },
   },
 });
