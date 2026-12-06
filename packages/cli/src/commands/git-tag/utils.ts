@@ -29,7 +29,7 @@ export async function createGitTags(
   for (const entry of untagged) {
     const tagName = buildGitTag(opts.packages.tool, entry);
     await git.tag(tagName, opts.packages.rootDir);
-    opts.reporter?.write({
+    await opts.reporter?.write({
       type: "git-tag",
       tag: tagName,
       packageName: entry.name,
