@@ -267,6 +267,13 @@ To resolve this exit the pre mode by running ${c.cyan("changeset pre exit")}.
           p.stop(
             `${c.blue(item.release.name)} requires 2FA verification to publish...`,
           );
+          // On Windows, @clack/core leaves stdin in raw mode after stopping
+          // (https://github.com/bombshell-dev/clack/issues/408). The interactive
+          // child inherits that console mode, which breaks its key handling,
+          // e.g. pnpm ignores Enter when asked to open the 2FA URL.
+          if (process.stdin.isTTY && process.stdin.isRaw) {
+            process.stdin.setRawMode(false);
+          }
 
           if (totalPublishCount >= 2) {
             importantWarning(
