@@ -9,7 +9,8 @@ allowBuilds:
 
 catalog:
   outdent: ^0.8.0
-  valibot: ^1.5.0
+  tinyexec: ^1.6.0
+  valibot: ^1.6.0
 
 blockExoticSubdeps: true
 dedupePeers: true
@@ -31,6 +32,7 @@ minimumReleaseAgeExclude:
 overrides:
   "vitepress>@docsearch/js": "-"
   "vitepress>@docsearch/sidepanel-js": "-"
+  rolldown: 1.6.0
   vite: 8.4.0
 
 shellEmulator: true
@@ -41,4 +43,3 @@ verifyDepsBeforeRun: warn
 trustPolicy: no-downgrade
 trustPolicyExclude:
   - pnpm@10.34.5
-  - tsrs@7.1.0-beta.tsrs4
