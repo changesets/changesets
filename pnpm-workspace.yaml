@@ -9,7 +9,12 @@ allowBuilds:
 
 catalog:
   outdent: 0.8.0
+  tinyexec: 1.4.0
   valibot: 1.5.0
+
+catalogs:
+  loose:
+    tinyexec: ^1.4.0
 
 blockExoticSubdeps: true
 dedupePeers: true
@@ -41,4 +46,3 @@ verifyDepsBeforeRun: warn
 trustPolicy: no-downgrade
 trustPolicyExclude:
   - pnpm@10.34.5
-  - tsrs@7.1.0-beta.tsrs4
