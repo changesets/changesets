@@ -291,6 +291,8 @@ for every package being published after this!
           if (result.authUrl != null && result.doneUrl != null) {
             // oxlint-disable-next-line no-await-in-loop
             const token = await handle2fa(result);
+
+            p.start(renderProgressMessage());
             // oxlint-disable-next-line no-await-in-loop
             result = await npmPublishQueue.add(() =>
               publishPackage(publishTool, {
