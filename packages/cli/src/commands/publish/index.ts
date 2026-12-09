@@ -30,6 +30,13 @@ type PublishQueueItem = {
   result: PublishResult | undefined;
 };
 
+function indent(input: string, size: number): string {
+  return input
+    .split("\n")
+    .map((line) => ` `.repeat(size) + line)
+    .join("\n");
+}
+
 function formatPackageList(
   entry: (PublishResult | TagReleaseEntry)[],
   versionColor = c.green,
@@ -427,7 +434,7 @@ for every package being published after this!
 
   if (successfulNpmPublishes.length !== 0) {
     const message = `Successfully ${stage ? "staged" : "published"}:
-${formatPackageList(successfulNpmPublishes)}`;
+${indent(formatPackageList(successfulNpmPublishes), 3)}`;
 
     if (sequential) {
       log.success(message);
@@ -451,7 +458,7 @@ ${formatPackageList(successfulNpmPublishes)}`;
     log.error(
       `
 Some packages failed to publish:
-${formatPackageList(unsuccessfulNpmPublishes, c.red)}
+${indent(formatPackageList(unsuccessfulNpmPublishes, c.red), 3)}
       `.trim(),
     );
   }
