@@ -55,7 +55,7 @@ export async function writeChangeset(
 
   const changesetContents = `
 ---
-${frontmatterString}
+${frontmatterString.trim()}
 ---
 
 ${summary}
