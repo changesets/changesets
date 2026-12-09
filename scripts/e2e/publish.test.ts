@@ -102,6 +102,7 @@ const TAR_ENTRY_MTIME = new Date("1985-10-26T08:15:00.000Z");
 // - it doesn't seem to even validate the tokens for existing packages.
 const CLIENT_AUTH_TOKEN = "publ1sh-t0k3n";
 const BAD_CLIENT_AUTH_TOKEN = "wr0ng-t0k3n";
+const WEB_AUTH_DONE_PATH = "/-/v1/done";
 
 function getPackageName(pathname: string) {
   const parts = pathname.split("/").filter(Boolean);
@@ -207,8 +208,10 @@ async function writeResponse(res: http.ServerResponse, response: Response) {
   }
 }
 
-function createWebServer(handler: (request: Request) => Promise<Response>) {
-  return http.createServer((req, res) => {
+async function startWebServer(
+  handler: (request: Request) => Promise<Response>,
+) {
+  const server = http.createServer((req, res) => {
     void (async () => {
       try {
         await writeResponse(res, await handler(await createWebRequest(req)));
@@ -243,6 +246,22 @@ function createWebServer(handler: (request: Request) => Promise<Response>) {
       }
     })();
   });
+
+  await once(server.listen(0, "127.0.0.1"), "listening");
+  const address = server.address();
+  if (!address || typeof address === "string") {
+    await server[Symbol.asyncDispose]();
+    throw new Error("Expected proxy server to listen on a TCP port");
+  }
+
+  return {
+    url: `http://127.0.0.1:${address.port}/`,
+    [Symbol.asyncDispose]() {
+      const closed = server[Symbol.asyncDispose]();
+      server.closeAllConnections();
+      return closed;
+    },
+  };
 }
 
 function normalizeOtpPrompts(message: string) {
@@ -868,35 +887,79 @@ async function fetchPnpr(pnprUrl: string, request: Request): Promise<Response> {
   }
 }
 
+function createWebAuthFixture() {
+  // This pnpr release doesn't issue publish-time web auth challenges.
+  const sessions = new Map<string, { token: string; pending: boolean }>();
+
+  return {
+    challenge(url: URL, token: string) {
+      const authId = randomUUID();
+      sessions.set(authId, { token, pending: true });
+      const doneUrl = new URL(WEB_AUTH_DONE_PATH, url);
+      doneUrl.searchParams.set("authId", authId);
+
+      return Response.json(
+        {
+          authUrl: new URL(`/-/auth/cli/${authId}`, url).href,
+          doneUrl: doneUrl.href,
+        },
+        { headers: { "www-authenticate": "OTP" }, status: 401 },
+      );
+    },
+    poll(url: URL) {
+      const authId = url.searchParams.get("authId") ?? "";
+      const session = sessions.get(authId);
+      if (!session) {
+        return Response.json(
+          { error: "Unknown auth session" },
+          { status: 404 },
+        );
+      }
+      // Simulate a browser approval after the first poll, without a timer.
+      if (session.pending) {
+        session.pending = false;
+        return Response.json(
+          {},
+          { headers: { "retry-after": "0" }, status: 202 },
+        );
+      }
+
+      sessions.delete(authId);
+      return Response.json({ token: session.token });
+    },
+  };
+}
+
 async function createAuthProxy(
   pnprUrl: string,
   pnprToken: string,
   config: RegistryProxyConfig = {},
 ) {
   const requests: RegistryRequestRecord[] = [];
+  const webAuth = createWebAuthFixture();
+  const pnpr: ProxyMiddlewareContext["pnpr"] = {
+    fetch(request) {
+      return fetchPnpr(pnprUrl, request);
+    },
+    seedPackage(packageName, state) {
+      return seedPackage(pnprUrl, pnprToken, packageName, state);
+    },
+  };
 
-  const server = createWebServer(async (webRequest) => {
-    const url = new URL(webRequest.url);
-    const pathname = decodeURIComponent(url.pathname);
-    const packageName = getPackageName(pathname);
-    const authRequirement = getAuthRequirement(packageName, config.auth ?? {});
-    const request: RegistryRequestRecord = {
-      headers: Object.fromEntries(webRequest.headers),
-      method: webRequest.method,
-      packageName,
-      pathname,
-      authorization: webRequest.headers.get("authorization") ?? undefined,
-      otpCode: webRequest.headers.get("npm-otp") ?? undefined,
-    };
-    requests.push(request);
-    await recordRequestBody(webRequest, request);
+  async function handleRequest(
+    webRequest: Request,
+    url: URL,
+    record: RegistryRequestRecord,
+  ) {
+    if (record.method === "GET" && record.pathname === WEB_AUTH_DONE_PATH) {
+      return webAuth.poll(url);
+    }
 
-    if (authRequirement && packageName) {
-      if (request.method !== "PUT") {
-        webRequest = withBearerToken(webRequest, pnprToken);
-      } else {
-        if (request.authorization !== `Bearer ${authRequirement.token}`) {
-          request.statusCode = 401;
+    const authRequirement =
+      config.auth && getAuthRequirement(record.packageName, config.auth);
+    if (authRequirement) {
+      if (record.method === "PUT") {
+        if (record.authorization !== `Bearer ${authRequirement.token}`) {
           return Response.json(
             {
               error: "Unauthorized",
@@ -907,28 +970,13 @@ async function createAuthProxy(
           );
         }
 
-        if (
-          authRequirement.otp &&
-          request.otpCode !== authRequirement.otp.code
-        ) {
-          request.statusCode = 401;
+        const { otp } = authRequirement;
+        if (otp && record.otpCode !== otp.code) {
           if (
-            authRequirement.otp.webAuth &&
+            otp.webAuth &&
             webRequest.headers.get("npm-auth-type") === "web"
           ) {
-            const authId = randomUUID();
-            const registryUrl = `http://${webRequest.headers.get("host")}/`;
-            return Response.json(
-              {
-                authUrl: new URL(`-/auth/cli/${authId}`, registryUrl).href,
-                doneUrl: new URL(`-/v1/done?authId=${authId}`, registryUrl)
-                  .href,
-              },
-              {
-                headers: { "www-authenticate": "OTP" },
-                status: 401,
-              },
-            );
+            return webAuth.challenge(url, otp.code);
           }
           return Response.json(
             {
@@ -941,33 +989,24 @@ async function createAuthProxy(
             },
           );
         }
-        webRequest = withBearerToken(webRequest, pnprToken);
       }
+      webRequest = withBearerToken(webRequest, pnprToken);
     }
 
     const middlewareResponse = await config.middleware?.({
-      pnpr: {
-        fetch(pnprRequest) {
-          return fetchPnpr(pnprUrl, pnprRequest);
-        },
-        seedPackage(packageName, state) {
-          return seedPackage(pnprUrl, pnprToken, packageName, state);
-        },
-      },
-      record: request,
+      pnpr,
+      record,
       request: webRequest,
     });
     if (middlewareResponse) {
-      request.statusCode = middlewareResponse.status;
       return middlewareResponse;
     }
 
-    const response = await fetchPnpr(pnprUrl, webRequest);
-    request.statusCode = response.status;
+    const response = await pnpr.fetch(webRequest);
     if (
       response.ok &&
-      request.method === "POST" &&
-      pathname.startsWith("/-/stage/package/")
+      record.method === "POST" &&
+      record.pathname.startsWith("/-/stage/package/")
     ) {
       const body: unknown = await response.clone().json();
       if (
@@ -978,35 +1017,30 @@ async function createAuthProxy(
       ) {
         throw new Error("Expected pnpr to return a stage ID");
       }
-      request.stageId = body.stageId;
+      record.stageId = body.stageId;
     }
+    return response;
+  }
+
+  const server = await startWebServer(async (webRequest) => {
+    const url = new URL(webRequest.url);
+    const pathname = decodeURIComponent(url.pathname);
+    const record: RegistryRequestRecord = {
+      headers: Object.fromEntries(webRequest.headers),
+      method: webRequest.method,
+      packageName: getPackageName(pathname),
+      pathname,
+      authorization: webRequest.headers.get("authorization") ?? undefined,
+      otpCode: webRequest.headers.get("npm-otp") ?? undefined,
+    };
+    requests.push(record);
+    await recordRequestBody(webRequest, record);
+    const response = await handleRequest(webRequest, url, record);
+    record.statusCode = response.status;
     return response;
   });
 
-  await new Promise<void>((resolve) => {
-    server.listen(0, "127.0.0.1", resolve);
-  });
-
-  const address = server.address();
-  if (!address || typeof address === "string") {
-    throw new Error("Expected proxy server to listen on a TCP port");
-  }
-
-  return {
-    requests,
-    url: `http://127.0.0.1:${address.port}/`,
-    [Symbol.asyncDispose]: () =>
-      new Promise<void>((resolve, reject) => {
-        server.closeAllConnections();
-        server.close((error) => {
-          if (error) {
-            reject(error);
-            return;
-          }
-          resolve();
-        });
-      }),
-  };
+  return { ...server, requests };
 }
 
 async function createTestRegistry({
@@ -2738,8 +2772,7 @@ describe("Publish command e2e", () => {
       const publishRequests = registry.requests.filter(
         (request) => request.method === "PUT" && request.pathname === "/pkg-a",
       );
-      // Yarn 4 retries with our fake otp code provided to it in the stdin in the non-tty mode
-      expect.soft(publishRequests).toHaveLength(pm.name === "yarn 4" ? 2 : 1);
+      expect.soft(publishRequests).toHaveLength(1);
       expect.soft(publishRequests[0]).toEqual(
         expect.objectContaining({
           authorization: `Bearer ${CLIENT_AUTH_TOKEN}`,
@@ -2834,10 +2867,9 @@ describe("Publish command e2e", () => {
       const publishRequests = registry.requests.filter(
         (request) => request.method === "PUT" && request.pathname === "/pkg-a",
       );
-      // We end up with 3 requests because the first non-tty attempt fails without OTP,
-      // then the secon interactive attempt fails without OTP, prompts the user for the OTP and then sends the third (but second to its CLI invocation) request with the OTP.
-      // Yarn 4 retries with our fake otp code provided to it in the stdin in the non-tty mode so it has one extra.
-      expect.soft(publishRequests).toHaveLength(pm.name === "yarn 4" ? 4 : 3);
+      // The non-TTY attempt and the interactive attempt both receive a challenge,
+      // then the package manager retries with the OTP entered at its prompt.
+      expect.soft(publishRequests).toHaveLength(3);
       expect.soft(publishRequests[0]).toEqual(
         expect.objectContaining({
           authorization: `Bearer ${CLIENT_AUTH_TOKEN}`,
@@ -2878,5 +2910,105 @@ describe("Publish command e2e", () => {
         },
       });
     });
+
+    const isNativePnpm = pm.name === "pnpm 11" || pm.name === "pnpm 12";
+    for (const { name, run, initialOtp } of [
+      {
+        name: "runs inline 2fa web auth without --otp",
+        // npm 10 handles web auth in its own TTY; Yarn 4 only prompts for an OTP.
+        run:
+          pm.name === "npm 11" ||
+          pm.name === "npm 12" ||
+          pm.name === "pnpm 10 + npm 12" ||
+          isNativePnpm,
+        initialOtp: undefined,
+      },
+      {
+        name: "runs inline 2fa web auth after a rejected --otp",
+        run: isNativePnpm,
+        initialOtp: "rejected-otp",
+      },
+    ]) {
+      it.runIf(run)(name, { timeout: 30_000 }, async ({ signal }) => {
+        await using stack = new AsyncDisposableStack();
+        const { pmBinPath } = stack.use(await getPmBinPath(pm.bins));
+        const proof = "fixture-proof";
+
+        const registry = stack.use(
+          await createTestRegistry({
+            signal,
+            packages: {
+              "pkg-a": {
+                versions: ["0.0.1"],
+                tags: { latest: "0.0.1" },
+              },
+            },
+            auth: {
+              packages: {
+                "pkg-a": {
+                  token: CLIENT_AUTH_TOKEN,
+                  otp: { code: proof, webAuth: true },
+                },
+              },
+            },
+          }),
+        );
+
+        const cwd = await pm.gitdir(
+          createPmContext(registry, pmBinPath, {
+            signal,
+            authToken: CLIENT_AUTH_TOKEN,
+          }),
+          createPkgAFixture(),
+        );
+
+        const result = await runCliCommand({
+          command: "publish",
+          args: initialOtp ? ["--otp", initialOtp] : [],
+          env: {
+            CHANGESETS_2FA_TIMEOUT: "5000",
+          },
+          cwd,
+          pmBinPath,
+          signal,
+          tty: true,
+        });
+        const output = sanitizePublishLog(result.stdout, registry.url);
+        expect.soft(result.exitCode, output).toBe(0);
+        expect
+          .soft(output)
+          .toContain("You need to perform 2FA to publish this package.");
+        expect.soft(output).toContain("[registry-url]/-/auth/cli/[uuid]");
+        expect.soft(output).not.toContain(proof);
+
+        const authRequests = registry.requests.filter(
+          ({ method, pathname }) =>
+            pathname === WEB_AUTH_DONE_PATH ||
+            (method === "PUT" && pathname === "/pkg-a"),
+        );
+        expect.soft(authRequests).toMatchObject([
+          {
+            method: "PUT",
+            pathname: "/pkg-a",
+            otpCode: initialOtp,
+            statusCode: 401,
+          },
+          { method: "GET", pathname: WEB_AUTH_DONE_PATH, statusCode: 202 },
+          { method: "GET", pathname: WEB_AUTH_DONE_PATH, statusCode: 200 },
+          {
+            method: "PUT",
+            pathname: "/pkg-a",
+            otpCode: proof,
+            statusCode: 201,
+          },
+        ]);
+
+        const packument = await fetchPackument(registry, "pkg-a");
+        expect.soft(packument).toMatchObject({
+          "dist-tags": { latest: "1.0.0" },
+          versions: { "1.0.0": { name: "pkg-a", version: "1.0.0" } },
+        });
+      });
+    }
   });
 });
