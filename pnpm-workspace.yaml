@@ -22,6 +22,24 @@ dedupePeerDependents: true
 
 minimumReleaseAge: 10080
 minimumReleaseAgeExclude:
+  # Keep the pnpm 12 E2E fixture and its platform binaries on the same release.
+  - pnpm@12.28.0
+  - "@pnpm/exe.android-arm64@12.28.0"
+  - "@pnpm/exe.android-x64@12.28.0"
+  - "@pnpm/exe.darwin-arm64@12.28.0"
+  - "@pnpm/exe.darwin-x64@12.28.0"
+  - "@pnpm/exe.freebsd-x64@12.28.0"
+  - "@pnpm/exe.linux-arm64-musl@12.28.0"
+  - "@pnpm/exe.linux-arm64@12.28.0"
+  - "@pnpm/exe.linux-loong64@12.28.0"
+  - "@pnpm/exe.linux-ppc64@12.28.0"
+  - "@pnpm/exe.linux-riscv64@12.28.0"
+  - "@pnpm/exe.linux-s390x@12.28.0"
+  - "@pnpm/exe.linux-x64-musl@12.28.0"
+  - "@pnpm/exe.linux-x64@12.28.0"
+  - "@pnpm/exe.netbsd-x64@12.28.0"
+  - "@pnpm/exe.win32-arm64@12.28.0"
+  - "@pnpm/exe.win32-x64@12.28.0"
   - "@pnpm/pnpr@0.1.0-alpha.22"
   - "@pnpm/pnpr.darwin-arm64@0.1.0-alpha.22"
   - "@pnpm/pnpr.darwin-x64@0.1.0-alpha.22"
@@ -44,5 +62,3 @@ shellEmulator: true
 verifyDepsBeforeRun: warn
 
 trustPolicy: no-downgrade
-trustPolicyExclude:
-  - pnpm@10.34.5
