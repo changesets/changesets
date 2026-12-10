@@ -296,7 +296,11 @@ export async function getChangedPackagesSinceRef({
 
       for (let i = changedFiles.length - 1; i >= 0; i--) {
         const file = changedFiles[i];
-        const isFileInPkg = !path.relative(pkg.dir, file).startsWith("..");
+        const relativePath = path.relative(pkg.dir, file);
+        const isFileInPkg =
+          relativePath !== ".." &&
+          !relativePath.startsWith(`..${path.sep}`) &&
+          !path.isAbsolute(relativePath);
         if (isFileInPkg) {
           changedFiles.splice(i, 1);
           const relativeFile = file.slice(pkg.dir.length + 1);
