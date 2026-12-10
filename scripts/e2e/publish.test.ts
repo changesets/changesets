@@ -352,6 +352,7 @@ function sanitizePublishLog(message: unknown, registryUrl: string) {
     );
 
   return normalizeOtpPrompts(output)
+    .replace(/^[ \t]+$/gm, "")
     .replaceAll(
       /(?:^[◒◐◓◑•oO0] {2}Creating git tag\.*\n)+(?=^[◇o] {2}Created git tag\.$)/gm,
       "",
@@ -2914,7 +2915,7 @@ describe("Publish command e2e", () => {
     const isNativePnpm = pm.name === "pnpm 11" || pm.name === "pnpm 12";
     for (const { name, run, initialOtp } of [
       {
-        name: "runs inline 2fa web auth without --otp",
+        name: "inline 2fa web auth without --otp",
         // npm 10 handles web auth in its own TTY; Yarn 4 only prompts for an OTP.
         run:
           pm.name === "npm 11" ||
@@ -2924,12 +2925,12 @@ describe("Publish command e2e", () => {
         initialOtp: undefined,
       },
       {
-        name: "runs inline 2fa web auth after a rejected --otp",
+        name: "inline 2fa web auth after a rejected --otp",
         run: isNativePnpm,
         initialOtp: "rejected-otp",
       },
     ]) {
-      it.runIf(run)(name, { timeout: 30_000 }, async ({ signal }) => {
+      it.runIf(run)(`runs ${name}`, { timeout: 30_000 }, async ({ signal }) => {
         await using stack = new AsyncDisposableStack();
         const { pmBinPath } = stack.use(await getPmBinPath(pm.bins));
         const proof = "fixture-proof";
@@ -2975,9 +2976,7 @@ describe("Publish command e2e", () => {
         });
         const output = sanitizePublishLog(result.stdout, registry.url);
         expect.soft(result.exitCode, output).toBe(0);
-        expect
-          .soft(output)
-          .toContain("You need to perform 2FA to publish this package.");
+        expect.soft(output).toContain("Authenticate your account at:");
         expect.soft(output).toContain("[registry-url]/-/auth/cli/[uuid]");
         expect.soft(output).not.toContain(proof);
 
