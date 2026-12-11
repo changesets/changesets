@@ -21,8 +21,6 @@ jobs:
           - node: 24.23.0
           - node: 24.23.0
             npm: 11.19.1
-          - node: 24.22.3
-            npm: 11.21.3
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -41,6 +39,8 @@ jobs:
           npm --version
           where.exe npx
           where.exe npm
+      - name: Setup mock Git user
+        run: git config --global user.email "you@example.com" && git config --global user.name "Your Name"
       - name: Install
         shell: bash
         run: pnpm run bootstrap
@@ -50,6 +50,36 @@ jobs:
         env:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
+      - name: Show pnpm shim
+        shell: bash
+        run: cat node_modules/.bin/oxfmt.cmd
+      - name: cmd.exe quoted vs unquoted batch name via PATH (no npm)
+        shell: cmd
+        run: |
+          mkdir "%RUNNER_TEMP%\cmdrepro"
+          cd /d "%RUNNER_TEMP%\cmdrepro"
+          mklink /D node_modules "%GITHUB_WORKSPACE%\node_modules"
+          set "PATH=%RUNNER_TEMP%\cmdrepro\node_modules\.bin;%PATH%"
+          echo --- unquoted
+          call oxfmt --version
+          echo exit=%ERRORLEVEL%
+          echo --- quoted
+          call "oxfmt" --version
+          echo exit=%ERRORLEVEL%
+          echo --- dp0 probe
+          > "%RUNNER_TEMP%\cmdrepro\node_modules\.bin\dp0probe.cmd" echo @echo dp0=%%~dp0
+          call dp0probe
+          call "dp0probe"
+          exit /b 0
+      - name: npm-only project (npm cmd-shim, no pnpm)
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/npmonly" && cd "$RUNNER_TEMP/npmonly"
+          npm init -y > /dev/null
+          npm install --no-audit --no-fund oxfmt@0.79.0 > /dev/null
+          cat node_modules/.bin/oxfmt.cmd
+          npx oxfmt --version; echo "npx exit=$?"
+          npx --script-shell=pwsh oxfmt --version; echo "npx pwsh exit=$?"
       - name: Build
         run: pnpm build
       - name: Run failing test
