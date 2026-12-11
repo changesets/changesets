@@ -48,14 +48,16 @@ export async function writeChangeset(
     ...packagesFrontmatter,
     _: metadata,
   };
-  const frontmatterString = yaml.stringify(frontmatter, {
-    singleQuote: false,
-    aliasDuplicateObjects: false,
-  });
+  const frontmatterString = yaml
+    .stringify(frontmatter, {
+      singleQuote: false,
+      aliasDuplicateObjects: false,
+    })
+    .trim();
 
   const changesetContents = `
 ---
-${frontmatterString.trim()}
+${frontmatterString}
 ---
 
 ${summary}
