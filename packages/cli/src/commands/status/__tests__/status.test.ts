@@ -10,6 +10,9 @@ import { exec } from "tinyexec";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { status } from "../index.ts";
 
+vi.mock("@clack/prompts");
+const mockedLogger = vi.mocked(log);
+
 function replaceHumanIds(releaseObj: ReleasePlan | undefined) {
   if (!releaseObj) {
     return;
@@ -308,6 +311,184 @@ describe("status", { tags: ["slow"] }, () => {
     await status({ cwd, since: "main" });
 
     expect(process.exit).not.toHaveBeenCalled();
+  });
+
+  it("should warn when a changeset references a package that is not going to be released", async () => {
+    const cwd = await gitdir({
+      "package.json": JSON.stringify({
+        private: true,
+        name: "root-pkg",
+        workspaces: ["packages/*"],
+      }),
+      "package-lock.json": "",
+      "packages/pkg-a/package.json": JSON.stringify({
+        name: "pkg-a",
+        version: "1.0.0",
+      }),
+      "packages/pkg-b/package.json": JSON.stringify({
+        name: "pkg-b",
+        private: true,
+        version: "1.0.0",
+      }),
+      ".changeset/config.json": JSON.stringify({
+        privatePackages: {
+          version: false,
+        },
+      }),
+    });
+
+    await exec("git", ["checkout", "-b", "new-branch"], {
+      nodeOptions: { cwd },
+    });
+
+    await writeChangeset(
+      {
+        summary: "This is a summary",
+        releases: [{ name: "pkg-b", type: "minor" }],
+      },
+      cwd,
+    );
+    await git.add(".", cwd);
+    await git.commit("updated b", cwd);
+
+    const releaseObj = await status({ cwd, since: "main" });
+
+    expect(releaseObj?.releases).toEqual([]);
+    expect(mockedLogger.warn).toHaveBeenCalledTimes(1);
+    expect(mockedLogger.warn).toHaveBeenCalledWith(
+      expect.stringContaining(
+        "The following changesets contain a package that is not going to be released as they are skipped:",
+      ),
+    );
+    expect(mockedLogger.warn).toHaveBeenCalledWith(
+      expect.stringContaining("pkg-b"),
+    );
+  });
+
+  it("should not warn when a changeset references a package that is going to be released", async () => {
+    const cwd = await gitdir({
+      "package.json": JSON.stringify({
+        private: true,
+        name: "root-pkg",
+        workspaces: ["packages/*"],
+      }),
+      "package-lock.json": "",
+      "packages/pkg-a/package.json": JSON.stringify({
+        name: "pkg-a",
+        version: "1.0.0",
+      }),
+      "packages/pkg-b/package.json": JSON.stringify({
+        name: "pkg-b",
+        private: true,
+        version: "1.0.0",
+      }),
+      ".changeset/config.json": JSON.stringify({
+        privatePackages: {
+          version: false,
+        },
+      }),
+    });
+
+    await exec("git", ["checkout", "-b", "new-branch"], {
+      nodeOptions: { cwd },
+    });
+
+    await writeChangeset(
+      {
+        summary: "This is a summary",
+        releases: [{ name: "pkg-a", type: "minor" }],
+      },
+      cwd,
+    );
+    await git.add(".", cwd);
+    await git.commit("updated a", cwd);
+
+    const releaseObj = await status({ cwd, since: "main" });
+
+    expect(releaseObj?.releases).toHaveLength(1);
+    expect(mockedLogger.warn).not.toHaveBeenCalled();
+  });
+
+  it("should not warn about empty changesets", async () => {
+    const cwd = await gitdir({
+      "package.json": JSON.stringify({
+        private: true,
+        name: "root-pkg",
+        workspaces: ["packages/*"],
+      }),
+      "package-lock.json": "",
+      "packages/pkg-a/package.json": JSON.stringify({
+        name: "pkg-a",
+        version: "1.0.0",
+      }),
+      ".changeset/config.json": JSON.stringify({}),
+    });
+
+    await exec("git", ["checkout", "-b", "new-branch"], {
+      nodeOptions: { cwd },
+    });
+
+    await writeChangeset(
+      {
+        summary: "This is a summary",
+        releases: [],
+      },
+      cwd,
+    );
+    await git.add(".", cwd);
+    await git.commit("added empty changeset", cwd);
+
+    await status({ cwd, since: "main" });
+
+    expect(mockedLogger.warn).not.toHaveBeenCalled();
+  });
+
+  it("should reject a changeset that mixes skipped and released packages", async () => {
+    const cwd = await gitdir({
+      "package.json": JSON.stringify({
+        private: true,
+        name: "root-pkg",
+        workspaces: ["packages/*"],
+      }),
+      "package-lock.json": "",
+      "packages/pkg-a/package.json": JSON.stringify({
+        name: "pkg-a",
+        version: "1.0.0",
+      }),
+      "packages/pkg-b/package.json": JSON.stringify({
+        name: "pkg-b",
+        private: true,
+        version: "1.0.0",
+      }),
+      ".changeset/config.json": JSON.stringify({
+        privatePackages: {
+          version: false,
+        },
+      }),
+    });
+
+    await exec("git", ["checkout", "-b", "new-branch"], {
+      nodeOptions: { cwd },
+    });
+
+    await writeChangeset(
+      {
+        summary: "This is a summary",
+        releases: [
+          { name: "pkg-a", type: "minor" },
+          { name: "pkg-b", type: "minor" },
+        ],
+      },
+      cwd,
+    );
+    await git.add(".", cwd);
+    await git.commit("updated a and b", cwd);
+
+    // The release plan refuses this shape before `status` can warn about it,
+    // so the skipped half of a mixed changeset is never dropped silently.
+    await expect(status({ cwd, since: "main" })).rejects.toThrow(
+      /Found mixed changeset/,
+    );
   });
 
   it("shows the next version and changeset path only in verbose output", async () => {
