@@ -22,12 +22,20 @@ import {
   type PublishReleaseEntry,
 } from "../publish-plan/getPublishPlan.ts";
 import { ensureChangesetFolder } from "../shared.ts";
+import { handle2fa } from "./2fa.ts";
 import { getPublishTool } from "./getPublishTool.ts";
 
 type PublishQueueItem = {
   release: PublishReleaseEntry;
   result: PublishResult | undefined;
 };
+
+function indent(input: string, size: number): string {
+  return input
+    .split("\n")
+    .map((line) => ` `.repeat(size) + line)
+    .join("\n");
+}
 
 function formatPackageList(
   entry: (PublishResult | TagReleaseEntry)[],
@@ -286,12 +294,25 @@ for every package being published after this!
             );
           }
 
-          // if we have what we need, run 2fa in-process
-          // TODO: implement in follow-up PR
-          // @ts-expect-error: temporary exception
-          // oxlint-disable-next-line no-constant-binary-expression,no-constant-condition
-          if (false && result.authUrl != null && result.doneUrl != null) {
-            // await handle2fa(result);
+          // if we have what we need, run 2fa inline in our flow
+          if (result.authUrl != null && result.doneUrl != null) {
+            // oxlint-disable-next-line no-await-in-loop
+            const token = await handle2fa(result);
+
+            p.start(renderProgressMessage());
+            // oxlint-disable-next-line no-await-in-loop
+            result = await npmPublishQueue.add(() =>
+              publishPackage(publishTool, {
+                pkg: packagesByName.get(item.release.name)!,
+                release: item.release,
+                tarballPath: artifactDir
+                  ? path.resolve(artifactDir, item.release.tarball!.path)
+                  : null,
+                interactive,
+                otpCode: token,
+                stage,
+              }),
+            );
           } else {
             // run publish again in TTY mode, the user handle 2fa for us
             interactive = true;
@@ -413,7 +434,7 @@ for every package being published after this!
 
   if (successfulNpmPublishes.length !== 0) {
     const message = `Successfully ${stage ? "staged" : "published"}:
-${formatPackageList(successfulNpmPublishes)}`;
+${indent(formatPackageList(successfulNpmPublishes), 3)}`;
 
     if (sequential) {
       log.success(message);
@@ -437,7 +458,7 @@ ${formatPackageList(successfulNpmPublishes)}`;
     log.error(
       `
 Some packages failed to publish:
-${formatPackageList(unsuccessfulNpmPublishes, c.red)}
+${indent(formatPackageList(unsuccessfulNpmPublishes, c.red), 3)}
       `.trim(),
     );
   }
