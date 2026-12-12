@@ -38,24 +38,6 @@ export type PmCase = {
   gitdir: (context: PmGitdirContext, fixture?: Fixture) => Promise<string>;
 };
 
-export async function getFreePort() {
-  const server = (await import("node:net")).createServer();
-  await new Promise<void>((resolve) => {
-    server.listen(0, "127.0.0.1", resolve);
-  });
-  const address = server.address();
-  await new Promise<void>((resolve, reject) => {
-    server.close((error) => {
-      if (error) reject(error);
-      else resolve();
-    });
-  });
-  if (!address || typeof address === "string") {
-    throw new Error("Expected temporary server to listen on a TCP port");
-  }
-  return address.port;
-}
-
 export async function createTempDir(prefix: string) {
   const directory = await fs.mkdtemp(path.join(tmpdir(), prefix));
   return {
@@ -127,6 +109,8 @@ export async function createPmBinEnv(
     // CI-specific tests can opt in through env when needed.
     CI: undefined,
     GITHUB_ACTIONS: undefined,
+    // Yarn gives this variable precedence over the fixture's .yarnrc.yml.
+    YARN_NPM_AUTH_TOKEN: undefined,
     // Required by ConPTY-launched processes on Windows.
     SystemRoot: process.env.SystemRoot,
     ...env,
