@@ -2,6 +2,28 @@
 
 Changesets uses a default changelog generator (`@changesets/cli/changelog`) that displays relatively basic information, however, this can be customized with the [`changelog`](./config.md#changelog) option.
 
+## Existing Changelog Files
+
+If a package has no `CHANGELOG.md` or the file is empty, Changesets creates a changelog starting with a top-level heading containing the package name.
+
+If you already have a changelog, use Markdown headings starting with the version number (for example, `## 1.2.0`), with the newest releases first:
+
+```md
+# my-package
+
+## 1.2.0
+
+- Added a feature.
+
+## 1.1.0
+
+- Fixed a bug.
+```
+
+Changesets inserts each new release before the first version heading, preserving any title or introduction above it. An existing top-level title is optional if the file already contains version headings.
+
+Headings such as `## v1.2.0` or `## [1.2.0]` are not recognized as version headings. If no version heading is found, Changesets inserts the new entry after the first line of the file. When adopting Changesets for an existing changelog, consider adjusting the version headings to the format above so that new releases appear in the expected order.
+
 ::: info
 Many of the APIs below may look similar to a [custom commit generator](./customize-commit-format.md).
 :::
