@@ -139,9 +139,9 @@ This is useful for CI pipelines that want to split the version and publish steps
 
 - **Related:** [Versioning and Publishing](./versioning-and-publishing.md#publishing), [`publish` command](#publish)
 
-Pack publishable packages into tarballs. The `--out-dir` flag is required to write the output to the directory, which the same directory can be passed to `publish --from-pack-dir` so the `publish` command picks up the tarballs and publishes them.
+Pack publishable packages into tarballs. Pass `--out-dir <directory>` to save the tarballs and their publish plan. With npm or pnpm, pass the same directory to `publish --from-pack-dir <directory>` to publish the tarballs from a later CI job.
 
-This is useful for CI pipelines that want to split the build and publish steps.
+Yarn publishes from the workspace. For a Yarn release, prepare the files to publish in the publish job and run `yarn changeset publish`.
 
 ## status
 
