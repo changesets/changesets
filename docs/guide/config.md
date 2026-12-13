@@ -137,12 +137,20 @@ Patterns are matched against file paths relative to each package's directory, no
 
 ## format
 
-- **Type:** `"auto" | "prettier" | "oxfmt" | "deno" | "biome" | "dprint" | false`
+- **Type:** `"auto" | "prettier" | "oxfmt" | "deno" | "biome" | "dprint" | false | [string, { extraArgs?: string[] }]`
 - **Default:** `"auto"`
 
 The code formatter to use for generated changeset files and changelogs. If set to `false`, no formatting will be applied.
 
 In `"auto"` mode, Changesets uses [@changesets/format](https://github.com/changesets/format) to automatically detect the preferred code formatter used in the project and applies it to generated files. You can explicitly set the formatter if you have multiple formatters set up in your project.
+
+If a tuple (`[string, { extraArgs?: string[] }]`) is set, the arguments are handed to the formatter's command ahead of the files it formats. A project where a formatter's default ignore file hides the changelogs needs this — `oxfmt` reads both `.gitignore` and `.prettierignore` unless told otherwise, and a `.prettierignore` that lists `**/*.md` hides every changelog it generates:
+
+```json [.changeset/config.json]
+{
+  "format": ["oxfmt", { "extraArgs": ["--ignore-path", ".gitignore"] }]
+}
+```
 
 ## privatePackages
 

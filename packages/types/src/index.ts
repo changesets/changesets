@@ -1,3 +1,11 @@
+export type FormatterName = "prettier" | "oxfmt" | "deno" | "biome" | "dprint";
+
+export interface FormatOptions {
+  /**
+   * Extra arguments handed to the formatter's command, ahead of the file patterns.
+   */
+  extraArgs?: string[];
+}
 type MaybePromise<T> = T | Promise<T>;
 
 export type VersionType = "major" | "minor" | "patch" | "none";
@@ -111,7 +119,15 @@ export type Config = {
    * The formatter to use to format changesets and changelogs. Set `false` to disable formatting.
    * The default value of `"auto"` will auto-detect the formatter based on the project's configuration files.
    */
-  format: "auto" | "prettier" | "oxfmt" | "deno" | "biome" | "dprint" | false;
+  format:
+    | "auto"
+    | "prettier"
+    | "oxfmt"
+    | "deno"
+    | "biome"
+    | "dprint"
+    | false
+    | [FormatterName, FormatOptions];
   /** Features enabled for Private packages */
   privatePackages: PrivatePackages;
   /** Stage packages for approval instead of publishing them immediately. */
@@ -139,7 +155,15 @@ export type WrittenConfig = {
   access?: AccessType;
   baseBranch?: string;
   changedFilePatterns?: readonly string[];
-  format?: "auto" | "prettier" | "oxfmt" | "deno" | "biome" | "dprint" | false;
+  format?:
+    | "auto"
+    | "prettier"
+    | "oxfmt"
+    | "deno"
+    | "biome"
+    | "dprint"
+    | false
+    | [FormatterName, FormatOptions];
   /** Opt in to tracking non-npm / private packages */
   privatePackages?:
     | boolean

@@ -14,6 +14,7 @@ import type {
   Packages,
   ReleasePlan,
 } from "@changesets/types";
+import type { FormatOptions, FormatterName } from "@changesets/types";
 import { resolve } from "import-meta-resolve";
 import { editJson, type EditJsonOperation } from "./edit-json.ts";
 import { getChangelogEntry } from "./get-changelog-entry.ts";
@@ -42,16 +43,20 @@ async function getFormatter(
 ): Promise<(patterns: string[]) => Promise<void>> {
   if (config === false) return async () => {};
 
+  const [name, options]: [FormatterName | "auto", FormatOptions | undefined] =
+    Array.isArray(config) ? config : [config, undefined];
   const formatter =
-    config === "auto"
+    name === "auto"
       ? await detectFormatter({
           cwd,
         })
-      : config;
+      : name;
   if (!formatter) return async () => {};
 
+  const extraArgs = options?.extraArgs ?? [];
+
   return async (patterns: string[]) => {
-    await format(patterns, { cwd, formatter });
+    await format(patterns, { cwd, formatter, extraArgs });
   };
 }
 
