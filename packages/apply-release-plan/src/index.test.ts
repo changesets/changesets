@@ -2409,6 +2409,58 @@ describe("apply release plan", () => {
       `);
     });
 
+    it("should insert a release after Unreleased and before a linked version heading", async () => {
+      const releasePlan = new FakeReleasePlan();
+      const { changedFiles } = await testSetup(
+        {
+          "package.json": JSON.stringify({
+            private: true,
+            workspaces: ["packages/*"],
+          }),
+          "yarn.lock": "",
+          "packages/pkg-a/package.json": JSON.stringify({
+            name: "pkg-a",
+            version: "1.0.0",
+          }),
+          "packages/pkg-a/CHANGELOG.md":
+            "# Changelog\n\nAll notable changes to this project are documented here.\n\n## [Unreleased]\n\n## [v1.0.0](https://github.com/org/pkg-a/releases/tag/v1.0.0) - 2025-01-01\n\n### Added\n\n- Initial release\n",
+        },
+        releasePlan.getReleasePlan(),
+        {
+          ...releasePlan.config,
+          changelog: [changesetsCliChangelogPath, null],
+        },
+      );
+
+      const readmePath = changedFiles.find((a) =>
+        a.endsWith(`pkg-a${path.sep}CHANGELOG.md`),
+      );
+
+      if (!readmePath) throw new Error(`could not find an updated changelog`);
+      const readme = await fs.readFile(readmePath, "utf-8");
+
+      expect(readme).toMatchInlineSnapshot(`
+        "# Changelog
+
+        All notable changes to this project are documented here.
+
+        ## [Unreleased]
+
+        ## 1.1.0
+
+        ### Minor Changes
+
+        - Hey, let's have fun with testing!
+
+        ## [v1.0.0](https://github.com/org/pkg-a/releases/tag/v1.0.0) - 2025-01-01
+
+        ### Added
+
+        - Initial release
+        "
+      `);
+    });
+
     it("should update a changelog for two packages", async () => {
       const releasePlan = new FakeReleasePlan(
         [],

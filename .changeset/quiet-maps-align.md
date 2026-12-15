@@ -2,4 +2,4 @@
 "@changesets/apply-release-plan": patch
 ---
 
-Keep bracketed release headings with their entries when inserting a new release into an existing changelog.
+Preserve more kinds of existing changelog content when inserting a new release, including Unreleased sections above bracketed or v-prefixed release headings.
