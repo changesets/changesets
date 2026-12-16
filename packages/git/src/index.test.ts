@@ -856,6 +856,110 @@ describe("git", { tags: ["slow"] }, () => {
         "pkg-a",
       ]);
     });
+
+    it("should return package as changed when a file in a directory starting with two dots has been changed", async () => {
+      const cwd = await gitdir({
+        "package.json": JSON.stringify({
+          private: true,
+          workspaces: ["packages/*"],
+        }),
+        "package-lock.json": "",
+        "packages/pkg-a/package.json": JSON.stringify({
+          name: "pkg-a",
+        }),
+      });
+
+      await exec("git", ["checkout", "-b", "new-branch"], {
+        nodeOptions: { cwd },
+      });
+
+      const newFilePath = "packages/pkg-a/..config/settings.json";
+
+      await outputFile(path.join(cwd, newFilePath), "{}");
+
+      await add(newFilePath, cwd);
+      await commit("new config file", cwd);
+
+      const changedPackages = await getChangedPackagesSinceRef({
+        cwd,
+        ref: "main",
+        changedFilePatterns: ["..config/**"],
+      });
+
+      expect(changedPackages.map((pkg) => pkg.packageJson.name)).toEqual([
+        "pkg-a",
+      ]);
+    });
+
+    it("should return package as changed when a file starting with two dots has been changed", async () => {
+      const cwd = await gitdir({
+        "package.json": JSON.stringify({
+          private: true,
+          workspaces: ["packages/*"],
+        }),
+        "package-lock.json": "",
+        "packages/pkg-a/package.json": JSON.stringify({
+          name: "pkg-a",
+        }),
+      });
+
+      await exec("git", ["checkout", "-b", "new-branch"], {
+        nodeOptions: { cwd },
+      });
+
+      const newFilePath = "packages/pkg-a/..env";
+
+      await outputFile(path.join(cwd, newFilePath), "ANSWER=42");
+
+      await add(newFilePath, cwd);
+      await commit("new env file", cwd);
+
+      const changedPackages = await getChangedPackagesSinceRef({
+        cwd,
+        ref: "main",
+        changedFilePatterns: ["..env"],
+      });
+
+      expect(changedPackages.map((pkg) => pkg.packageJson.name)).toEqual([
+        "pkg-a",
+      ]);
+    });
+
+    it("should not return the enclosing package for a file in a directory starting with two dots inside a nested package", async () => {
+      const cwd = await gitdir({
+        "package.json": JSON.stringify({
+          private: true,
+          workspaces: ["packages/*", "packages/*/examples/*"],
+        }),
+        "package-lock.json": "",
+        "packages/pkg-a/package.json": JSON.stringify({
+          name: "pkg-a",
+        }),
+        "packages/pkg-a/examples/example-a/package.json": JSON.stringify({
+          name: "example-a",
+        }),
+      });
+
+      await exec("git", ["checkout", "-b", "new-branch"], {
+        nodeOptions: { cwd },
+      });
+
+      const newFilePath =
+        "packages/pkg-a/examples/example-a/..config/settings.json";
+
+      await outputFile(path.join(cwd, newFilePath), "{}");
+
+      await add(newFilePath, cwd);
+      await commit("new config file in the example", cwd);
+
+      const changedPackages = await getChangedPackagesSinceRef({
+        cwd,
+        ref: "main",
+        changedFilePatterns: ["examples/example-a/..config/**"],
+      });
+
+      expect(changedPackages.map((pkg) => pkg.packageJson.name)).toEqual([]);
+    });
   });
 
   describe("getChangedChangesetFilesSinceRef", () => {
