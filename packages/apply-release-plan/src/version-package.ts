@@ -132,12 +132,15 @@ function getNewDependencyRange(
     const lowerBound = comparators.find(({ operator }) =>
       operator.startsWith(">"),
     );
-    const upperBound = comparators.find(({ operator }) =>
-      operator.startsWith("<"),
-    );
+    const writtenUpperBound = versionRange.match(/<=?\s*[^\s<>=]+/)?.[0];
 
-    if (lowerBound && upperBound) {
-      let newUpperBound = upperBound.value;
+    if (
+      lowerBound &&
+      writtenUpperBound &&
+      comparators.some(({ operator }) => operator.startsWith("<"))
+    ) {
+      // Keep the written comparator instead of semver's expanded form.
+      let newUpperBound = writtenUpperBound.replace(/\s+/g, "");
       if (!semverSatisfies(newVersion, newUpperBound)) {
         newUpperBound = `<${semverInc(newVersion, releaseType)}`;
       }
