@@ -137,7 +137,11 @@ function getNewDependencyRange(
     );
 
     if (lowerBound && upperBound) {
-      let newUpperBound = upperBound.value;
+      // Keep the upper bound as written (e.g. `<2`) instead of the desugared
+      // comparator from `semver` (e.g. `<2.0.0-0`) when it doesn't need to change.
+      let newUpperBound =
+        versionRange.match(/<=?\s*[^\s<>=]+/)?.[0].replace(/\s+/g, "") ??
+        upperBound.value;
       if (!semverSatisfies(newVersion, newUpperBound)) {
         newUpperBound = `<${semverInc(newVersion, releaseType)}`;
       }
