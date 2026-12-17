@@ -1,5 +1,14 @@
 # @changesets/cli
 
+## 3.2.1
+
+### Patch Changes
+
+- Updated dependencies [[`f7561c3`](https://github.com/changesets/changesets/commit/f7561c3ad954f41558a17ad780d124349bf562c8)]:
+  - @changesets/git@4.0.3
+  - @changesets/apply-release-plan@8.2.1
+  - @changesets/read@1.1.1
+
 ## 3.2.0
 
 ### Minor Changes

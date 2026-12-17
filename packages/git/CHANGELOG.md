@@ -1,5 +1,11 @@
 # @changesets/git
 
+## 4.0.3
+
+### Patch Changes
+
+- [#2435](https://github.com/changesets/changesets/pull/2435) [`f7561c3`](https://github.com/changesets/changesets/commit/f7561c3ad954f41558a17ad780d124349bf562c8) Thanks [@simbo](https://github.com/simbo)! - Fixed `getChangedPackagesSinceRef` so that files or directories whose names start with two dots, such as `..config`, are attributed to the package that contains them.
+
 ## 4.0.2
 
 ### Patch Changes
