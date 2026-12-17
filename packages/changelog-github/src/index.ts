@@ -158,7 +158,7 @@ const changelogFunctions: ChangelogFunctions = {
     const users = arrayify(metadata?.author);
     const usersLinks = users
       ?.map((user) => mdLink(`@${user}`, GITHUB_SERVER_URL, user))
-      .join(",");
+      .join(", ");
     const usersString =
       options?.disableThanks !== true ? (usersLinks ?? links.user) : null;
 

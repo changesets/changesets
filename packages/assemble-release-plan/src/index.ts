@@ -159,7 +159,7 @@ export function assembleReleasePlan(
   });
 
   let releasesValidated = false;
-  while (releasesValidated === false) {
+  while (!releasesValidated) {
     // The map passed in to determineDependents will be mutated
     const dependentAdded = determineDependents({
       releases,

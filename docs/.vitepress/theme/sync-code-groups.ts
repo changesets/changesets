@@ -61,7 +61,8 @@ export function syncCodeGroups() {
 
 function getKeyFromLabels(labels: NodeListOf<HTMLLabelElement>) {
   const id = Array.from(labels, (l) => l.dataset.title)
-    .sort()
+    // oxlint-disable-next-line unicorn/no-array-sort
+    .sort((a, b) => a!.localeCompare(b!))
     .join("-");
   return `vitepress-sync-code-groups:${id}`;
 }

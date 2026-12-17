@@ -142,6 +142,7 @@ export async function applyReleasePlan(
     if (newVersion != null) {
       pkgJsonEdits.push({ keys: ["version"], value: newVersion });
     }
+    // oxlint-disable-next-line no-await-in-loop
     const pkgJsonPath = await updatePackageJson(dir, pkgJsonEdits);
     if (pkgJsonPath) {
       touchedFiles.push(pkgJsonPath);
@@ -149,6 +150,7 @@ export async function applyReleasePlan(
 
     if (changelog && changelog.length > 0) {
       const changelogPath = path.resolve(dir, "CHANGELOG.md");
+      // oxlint-disable-next-line no-await-in-loop
       await updateChangelog(changelogPath, changelog, name);
       touchedFiles.push(changelogPath);
       filesToFormat.push(changelogPath);
@@ -249,12 +251,6 @@ async function getNewChangelogEntry(
     );
   }
 
-  const defaultFn = () => "";
-  let getChangelogFuncs: ChangelogFunctions = {
-    getReleaseLine: defaultFn,
-    getDependencyReleaseLine: defaultFn,
-  };
-
   const changelogFormatterOptions = config.changelog[1];
   const changesetPath = path.join(cwd, ".changeset");
   let changelogPath;
@@ -275,13 +271,12 @@ async function getNewChangelogEntry(
     }
   }
   if (
-    typeof possibleChangelogFunc.getReleaseLine === "function" &&
-    typeof possibleChangelogFunc.getDependencyReleaseLine === "function"
+    typeof possibleChangelogFunc.getReleaseLine !== "function" ||
+    typeof possibleChangelogFunc.getDependencyReleaseLine !== "function"
   ) {
-    getChangelogFuncs = possibleChangelogFunc;
-  } else {
     throw new Error("Could not resolve changelog generation functions");
   }
+  const getChangelogFuncs: ChangelogFunctions = possibleChangelogFunc;
 
   const commits = await getCommitsThatAddChangesets(
     changesets.map((cs) => cs.id),

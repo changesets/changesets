@@ -109,6 +109,11 @@ jobs:
         env:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
+          # npm 11.21 quotes the bin name it passes to cmd.exe, which makes `%~dp0` in pnpm's
+          # .cmd shims resolve to the current directory, so `npx` can't find bins in tests that
+          # link the repo's node_modules. PowerShell shims are unaffected.
+          # TODO: Remove once https://github.com/npm/cli/pull/10351 ships.
+          npm_config_script_shell: pwsh
 
       # Run coverage only once on Ubuntu & node 24 to avoid duplicate codecov uploads
       - name: Vitest tests with coverage
@@ -133,24 +138,12 @@ jobs:
           download-dist: true
           install-e2e: true
 
-      - name: Typecheck E2E tests
-        run: pnpm --filter=@changesets/e2e types:check
-
-      - name: Run E2E tests
-        run: pnpm test:e2e
-
-  typecheck:
-    name: Typecheck
-    needs: [build]
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: $/.github/actions/ci-setup
-        with:
-          download-dist: true
-
-      - name: Typecheck
-        run: pnpm types:check
+      - parallel:
+          - name: Lint e2e test files
+            working-directory: scripts/e2e
+            run: pnpm lint
+          - name: Run E2E tests
+            run: pnpm test:e2e
 
   lint:
     name: Lint
@@ -162,17 +155,17 @@ jobs:
         with:
           download-dist: true
 
-      - name: Lint
-        run: pnpm lint
-
-      - name: Format
-        run: pnpm format
+      - parallel:
+          - name: Lint
+            run: pnpm lint
+          - name: Format
+            run: pnpm format
 
   ci-ok:
     name: CI OK
     runs-on: ubuntu-latest
     if: always()
-    needs: [lint-workflows, build, test, e2e, typecheck, lint]
+    needs: [lint-workflows, build, test, e2e, lint]
     steps:
       - name: Exit with error if some jobs are not successful
         run: exit 1

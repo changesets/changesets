@@ -92,7 +92,6 @@ describe("simple project", () => {
       _:
         author: bee
         pr: 1234
-
       ---
 
       This is a summary

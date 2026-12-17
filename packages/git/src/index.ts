@@ -77,6 +77,7 @@ export async function getCommitsThatAddFiles(
 
   do {
     // Fetch commit information for all paths we don't have yet
+    // oxlint-disable-next-line no-await-in-loop
     const commitInfos = await Promise.all(
       remaining.map(async (gitPath: string) => {
         const [commitSha, parentSha] = (
@@ -130,8 +131,10 @@ export async function getCommitsThatAddFiles(
     // a shallow clone.
 
     // Can we deepen the clone?
+    // oxlint-disable-next-line no-await-in-loop
     if (await isRepoShallow({ cwd })) {
       // Yes.
+      // oxlint-disable-next-line no-await-in-loop
       await deepenCloneBy({ by: 50, cwd });
       remaining = commitsWithMissingParents.map((p) => p.path);
     } else {
@@ -141,7 +144,7 @@ export async function getCommitsThatAddFiles(
       }
       break;
     }
-    // eslint-disable-next-line no-constant-condition
+    // oxlint-disable-next-line no-constant-condition
   } while (true);
 
   return gitPaths.map((p) => map.get(p));
@@ -293,7 +296,11 @@ export async function getChangedPackagesSinceRef({
 
       for (let i = changedFiles.length - 1; i >= 0; i--) {
         const file = changedFiles[i];
-        const isFileInPkg = !path.relative(pkg.dir, file).startsWith("..");
+        const relativePath = path.relative(pkg.dir, file);
+        const isFileInPkg =
+          relativePath !== ".." &&
+          !relativePath.startsWith(`..${path.sep}`) &&
+          !path.isAbsolute(relativePath);
         if (isFileInPkg) {
           changedFiles.splice(i, 1);
           const relativeFile = file.slice(pkg.dir.length + 1);

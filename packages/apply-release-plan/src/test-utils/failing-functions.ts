@@ -1,5 +1,5 @@
 // plugin, must have a default export
-/* eslint-disable import-lite/no-default-export */
+/* oxlint-disable import/no-default-export */
 
 import type { ChangelogFunctions } from "@changesets/types";
 

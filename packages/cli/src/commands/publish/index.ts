@@ -245,6 +245,7 @@ To resolve this exit the pre mode by running ${c.cyan("changeset pre exit")}.
 
         let result =
           item.result ??
+          // oxlint-disable-next-line no-await-in-loop
           (await npmPublishQueue.add(() =>
             publishPackage(publishTool, {
               pkg: packagesByName.get(item.release.name)!,
@@ -266,6 +267,13 @@ To resolve this exit the pre mode by running ${c.cyan("changeset pre exit")}.
           p.stop(
             `${c.blue(item.release.name)} requires 2FA verification to publish...`,
           );
+          // On Windows, @clack/core leaves stdin in raw mode after stopping
+          // (https://github.com/bombshell-dev/clack/issues/408). The interactive
+          // child inherits that console mode, which breaks its key handling,
+          // e.g. pnpm ignores Enter when asked to open the 2FA URL.
+          if (process.stdin.isTTY && process.stdin.isRaw) {
+            process.stdin.setRawMode(false);
+          }
 
           if (totalPublishCount >= 2) {
             importantWarning(
@@ -281,12 +289,13 @@ for every package being published after this!
           // if we have what we need, run 2fa in-process
           // TODO: implement in follow-up PR
           // @ts-expect-error: temporary exception
-          // eslint-disable-next-line no-constant-binary-expression,no-constant-condition
+          // oxlint-disable-next-line no-constant-binary-expression,no-constant-condition
           if (false && result.authUrl != null && result.doneUrl != null) {
             // await handle2fa(result);
           } else {
             // run publish again in TTY mode, the user handle 2fa for us
             interactive = true;
+            // oxlint-disable-next-line no-await-in-loop
             result = await npmPublishQueue.add(() =>
               publishPackage(publishTool, {
                 pkg: packagesByName.get(item.release.name)!,
@@ -342,6 +351,7 @@ for every package being published after this!
         continue;
       }
 
+      // oxlint-disable-next-line no-await-in-loop
       const publishedItems = await bulkPublishPackages({
         publishTool,
         publishQueue,

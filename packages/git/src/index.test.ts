@@ -26,6 +26,31 @@ async function getCommitCount(cwd: string) {
   return parseInt(cmd.stdout.toString(), 10);
 }
 
+/**
+ * Creates a number of empty commits; this is useful to ensure
+ * that a particular commit doesn't make it into a shallow clone.
+ */
+async function createDummyCommits(count: number, cwd: string) {
+  for (let i = 0; i < count; i++) {
+    // oxlint-disable-next-line no-await-in-loop
+    await commit("dummy commit", cwd);
+  }
+}
+
+async function addFileAndCommit(file: string, cwd: string) {
+  await add(file, cwd);
+  await commit(`add file ${file}`, cwd);
+  const commitSha = await getCurrentCommitId({ cwd });
+  return commitSha;
+}
+
+async function renameFileAndCommit(fileA: string, fileB: string, cwd: string) {
+  await fs.rename(path.join(cwd, fileA), path.join(cwd, fileB));
+  await add(fileA, cwd);
+  await add(fileB, cwd);
+  await commit(`rename file ${fileA} to ${fileB}`, cwd);
+}
+
 describe("git", { tags: ["slow"] }, () => {
   describe("getDivergedCommit", () => {
     it("should return same commit when branches have not diverged", async () => {
@@ -294,34 +319,6 @@ describe("git", { tags: ["slow"] }, () => {
       // check that the deepens the clone but doesn't need to *fully* unshallow
       // the clone.
       const shallowCloneDeepeningAmount = 50;
-
-      /**
-       * Creates a number of empty commits; this is useful to ensure
-       * that a particular commit doesn't make it into a shallow clone.
-       */
-      async function createDummyCommits(count: number, cwd: string) {
-        for (let i = 0; i < count; i++) {
-          await commit("dummy commit", cwd);
-        }
-      }
-
-      async function addFileAndCommit(file: string, cwd: string) {
-        await add(file, cwd);
-        await commit(`add file ${file}`, cwd);
-        const commitSha = await getCurrentCommitId({ cwd });
-        return commitSha;
-      }
-
-      async function renameFileAndCommit(
-        fileA: string,
-        fileB: string,
-        cwd: string,
-      ) {
-        await fs.rename(path.join(cwd, fileA), path.join(cwd, fileB));
-        await add(fileA, cwd);
-        await add(fileB, cwd);
-        await commit(`rename file ${fileA} to ${fileB}`, cwd);
-      }
 
       it("reads the SHA of a file-add without deepening if commit already included in the shallow clone", async () => {
         const cwd = await gitdir({
@@ -858,6 +855,110 @@ describe("git", { tags: ["slow"] }, () => {
       expect(changedPackages.map((pkg) => pkg.packageJson.name)).toEqual([
         "pkg-a",
       ]);
+    });
+
+    it("should return package as changed when a file in a directory starting with two dots has been changed", async () => {
+      const cwd = await gitdir({
+        "package.json": JSON.stringify({
+          private: true,
+          workspaces: ["packages/*"],
+        }),
+        "package-lock.json": "",
+        "packages/pkg-a/package.json": JSON.stringify({
+          name: "pkg-a",
+        }),
+      });
+
+      await exec("git", ["checkout", "-b", "new-branch"], {
+        nodeOptions: { cwd },
+      });
+
+      const newFilePath = "packages/pkg-a/..config/settings.json";
+
+      await outputFile(path.join(cwd, newFilePath), "{}");
+
+      await add(newFilePath, cwd);
+      await commit("new config file", cwd);
+
+      const changedPackages = await getChangedPackagesSinceRef({
+        cwd,
+        ref: "main",
+        changedFilePatterns: ["..config/**"],
+      });
+
+      expect(changedPackages.map((pkg) => pkg.packageJson.name)).toEqual([
+        "pkg-a",
+      ]);
+    });
+
+    it("should return package as changed when a file starting with two dots has been changed", async () => {
+      const cwd = await gitdir({
+        "package.json": JSON.stringify({
+          private: true,
+          workspaces: ["packages/*"],
+        }),
+        "package-lock.json": "",
+        "packages/pkg-a/package.json": JSON.stringify({
+          name: "pkg-a",
+        }),
+      });
+
+      await exec("git", ["checkout", "-b", "new-branch"], {
+        nodeOptions: { cwd },
+      });
+
+      const newFilePath = "packages/pkg-a/..env";
+
+      await outputFile(path.join(cwd, newFilePath), "ANSWER=42");
+
+      await add(newFilePath, cwd);
+      await commit("new env file", cwd);
+
+      const changedPackages = await getChangedPackagesSinceRef({
+        cwd,
+        ref: "main",
+        changedFilePatterns: ["..env"],
+      });
+
+      expect(changedPackages.map((pkg) => pkg.packageJson.name)).toEqual([
+        "pkg-a",
+      ]);
+    });
+
+    it("should not return the enclosing package for a file in a directory starting with two dots inside a nested package", async () => {
+      const cwd = await gitdir({
+        "package.json": JSON.stringify({
+          private: true,
+          workspaces: ["packages/*", "packages/*/examples/*"],
+        }),
+        "package-lock.json": "",
+        "packages/pkg-a/package.json": JSON.stringify({
+          name: "pkg-a",
+        }),
+        "packages/pkg-a/examples/example-a/package.json": JSON.stringify({
+          name: "example-a",
+        }),
+      });
+
+      await exec("git", ["checkout", "-b", "new-branch"], {
+        nodeOptions: { cwd },
+      });
+
+      const newFilePath =
+        "packages/pkg-a/examples/example-a/..config/settings.json";
+
+      await outputFile(path.join(cwd, newFilePath), "{}");
+
+      await add(newFilePath, cwd);
+      await commit("new config file in the example", cwd);
+
+      const changedPackages = await getChangedPackagesSinceRef({
+        cwd,
+        ref: "main",
+        changedFilePatterns: ["examples/example-a/..config/**"],
+      });
+
+      expect(changedPackages.map((pkg) => pkg.packageJson.name)).toEqual([]);
     });
   });
 

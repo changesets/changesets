@@ -146,7 +146,7 @@ describe("publish-plan", () => {
       ]
     `);
     await expect(fs.readFile(path.join(cwd, output), "utf8")).resolves.toEqual(
-      `${JSON.stringify({ version: 1, plan: result }, undefined, 2)}`,
+      JSON.stringify({ version: 1, plan: result }, undefined, 2),
     );
   });
 });
