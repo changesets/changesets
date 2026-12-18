@@ -7,6 +7,25 @@ import { defaultConfig } from "./defaults.ts";
 import { readConfig, validateConfig } from "./parse.ts";
 
 describe("readConfig", () => {
+  it("reads a format tuple with extraArgs", async () => {
+    const cwd = await testdir({
+      ".changeset/config.json": JSON.stringify({
+        format: ["oxfmt", { extraArgs: ["--ignore-path", ".gitignore"] }],
+      }),
+      "package.json": JSON.stringify({
+        name: "test-pkg",
+        version: "1.0.0",
+      }),
+    });
+
+    const result = await readConfig(cwd);
+    expect(result.errors).toBeUndefined();
+    expect(result.config?.format).toStrictEqual([
+      "oxfmt",
+      { extraArgs: ["--ignore-path", ".gitignore"] },
+    ]);
+  });
+
   it("can read a config file", async () => {
     const writtenConfig = {
       changelog: false,

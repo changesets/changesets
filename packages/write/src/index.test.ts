@@ -189,6 +189,7 @@ describe("simple project", () => {
     expect(format).toHaveBeenCalledWith([mdPath], {
       cwd,
       formatter: "oxfmt",
+      extraArgs: [],
     });
   });
 

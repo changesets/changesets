@@ -49,6 +49,44 @@
         },
         {
           "const": false
+        },
+        {
+          "type": "array",
+          "prefixItems": [
+            {
+              "anyOf": [
+                {
+                  "const": "prettier"
+                },
+                {
+                  "const": "oxfmt"
+                },
+                {
+                  "const": "deno"
+                },
+                {
+                  "const": "biome"
+                },
+                {
+                  "const": "dprint"
+                }
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "extraArgs": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "default": []
+                }
+              },
+              "required": []
+            }
+          ],
+          "minItems": 2
         }
       ],
       "description": "The formatter to use to format changesets and changelogs. Set `false` to disable formatting. The default value of `auto` will auto-detect the formatter based on the project's configuration files.",

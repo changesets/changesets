@@ -68,6 +68,18 @@ export const WrittenConfigSchema = v.object({
       v.literal("biome"),
       v.literal("dprint"),
       v.literal(false),
+      v.tuple([
+        v.union([
+          v.literal("prettier"),
+          v.literal("oxfmt"),
+          v.literal("deno"),
+          v.literal("biome"),
+          v.literal("dprint"),
+        ]),
+        v.object({
+          extraArgs: v.optional(v.array(v.string()), []),
+        }),
+      ]),
     ]),
     "The formatter to use to format changesets and changelogs. Set `false` to disable formatting. The default value of `auto` will auto-detect the formatter based on the project's configuration files.",
     "auto",

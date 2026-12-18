@@ -1,7 +1,12 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { detect as detectFormatter, format } from "@changesets/format";
-import type { Changeset, Config } from "@changesets/types";
+import type {
+  Changeset,
+  Config,
+  FormatOptions,
+  FormatterName,
+} from "@changesets/types";
 import { humanId } from "human-id";
 import * as yaml from "yaml";
 
@@ -11,16 +16,20 @@ async function getFormatter(
 ): Promise<(patterns: string[]) => Promise<void>> {
   if (config === false) return async () => {};
 
+  const [name, options]: [FormatterName | "auto", FormatOptions | undefined] =
+    Array.isArray(config) ? config : [config, undefined];
   const formatter =
-    config === "auto"
+    name === "auto"
       ? await detectFormatter({
           cwd,
         })
-      : config;
+      : name;
   if (!formatter) return async () => {};
 
+  const extraArgs = options?.extraArgs ?? [];
+
   return async (patterns: string[]) => {
-    await format(patterns, { cwd, formatter });
+    await format(patterns, { cwd, formatter, extraArgs });
   };
 }
 
