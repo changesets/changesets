@@ -346,9 +346,10 @@ async function updateChangelog(
   }
 
   // Require just 2 version numbers here, assuming `## 1.1` is a valid version heading.
-  // Our version headings start with ##, we are more permissive here though.
-  // Note: we also need to handle prerelease versions here but that's already covered by the regex.
-  const firstVersionHeaderIndex = fileData.search(/^#{1,6}\s+\d+\.\d+/m);
+  // Allow any heading level, optional brackets and a v prefix, and prerelease suffixes.
+  const firstVersionHeaderIndex = fileData.search(
+    /^#{1,6}\s+(?:v?\d+\.\d+|\[v?\d+\.\d+[^\]\s]*\])/m,
+  );
 
   let newChangelog: string;
   if (firstVersionHeaderIndex >= 0) {
