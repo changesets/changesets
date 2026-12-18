@@ -44,7 +44,7 @@
     "@e18e/eslint-plugin": "0.8.1",
     "@manypkg/cli": "^0.25.1",
     "@tsconfig/node22": "22.0.7",
-    "@types/node": "^26.6.5",
+    "@types/node": "^26.6.11",
     "@types/semver": "^7.8.0",
     "@vitest/coverage-v8": "5.1.1",
     "lint-staged": "^17.6.0",
