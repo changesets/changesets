@@ -30,7 +30,7 @@ export async function createGitTags(
     const tagName = buildGitTag(opts.packages.tool, entry);
     // oxlint-disable-next-line no-await-in-loop
     await git.tag(tagName, opts.packages.rootDir);
-    opts.reporter?.write({
+    await opts.reporter?.write({
       type: "git-tag",
       tag: tagName,
       packageName: entry.name,
