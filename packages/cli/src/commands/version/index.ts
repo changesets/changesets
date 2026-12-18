@@ -130,7 +130,7 @@ You can then run ${c.cyan("changeset version")} again to do a normal release.
 
   const [{ getVersionMessage }, commitOpts] = await getCommitFunctions(
     releaseConfig.commit,
-    cwd,
+    packages.rootDir,
     contextDir,
   );
   if (getVersionMessage) {
