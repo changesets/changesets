@@ -131,6 +131,10 @@ jobs:
     needs: [build]
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      matrix:
+        shardIndex: [1, 2, 3]
+        shardTotal: [3]
     steps:
       - uses: $/.github/actions/ci-setup
         with:
@@ -138,12 +142,41 @@ jobs:
           download-dist: true
           install-e2e: true
 
-      - parallel:
-          - name: Lint e2e test files
-            working-directory: scripts/e2e
-            run: pnpm lint
-          - name: Run E2E tests
-            run: pnpm test:e2e
+      - name: Run E2E tests
+        env:
+          SHARD_INDEX: ${{ matrix.shardIndex }}
+          SHARD_TOTAL: ${{ matrix.shardTotal }}
+        run: pnpm test:e2e --reporter=blob --shard="$SHARD_INDEX/$SHARD_TOTAL"
+
+      - name: Upload Vitest results GitHub Actions Artifacts
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: vitest-results-${{ matrix.shardIndex }}
+          path: .vitest
+          include-hidden-files: true
+          retention-days: 1
+
+  e2e-reports:
+    if: ${{ !cancelled() }}
+    name: E2E Reports
+    needs: [e2e]
+
+    runs-on: ubuntu-latest
+    steps:
+      - uses: $/.github/actions/ci-setup
+        with:
+          node-version: 24
+          install-e2e: true
+
+      - name: Download Vitest results from GitHub Actions Artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: .vitest
+          merge-multiple: true
+
+      - name: Merge reports
+        run: pnpm vitest --merge-reports
 
   lint:
     name: Lint
@@ -154,6 +187,7 @@ jobs:
       - uses: $/.github/actions/ci-setup
         with:
           download-dist: true
+          install-e2e: true
 
       - parallel:
           - name: Lint
@@ -165,7 +199,7 @@ jobs:
     name: CI OK
     runs-on: ubuntu-latest
     if: always()
-    needs: [lint-workflows, build, test, e2e, lint]
+    needs: [lint-workflows, build, test, e2e-reports, lint]
     steps:
       - name: Exit with error if some jobs are not successful
         run: exit 1

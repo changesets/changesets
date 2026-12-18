@@ -21,7 +21,6 @@
     "packages/cli/bin.js",
     "docs/.vitepress/cache/**",
     "**/*.snap",
-    "scripts/e2e/**/*",
   ],
   "rules": {
     "eqeqeq": ["error", "always", { "null": "never" }],
