@@ -75,6 +75,26 @@ describe("git", { tags: ["slow"] }, () => {
       expect(await getDefaultBranchName(cwd)).toBe("trunk");
     });
 
+    it("preserves trailing Unicode whitespace in the default branch", async () => {
+      const cwd = await gitdir({ "a.js": "" });
+      const branch = "release/stable\u3000";
+      const ref = `refs/remotes/origin/${branch}`;
+      const options = { nodeOptions: { cwd }, throwOnError: true };
+      await exec("git", ["update-ref", ref, "HEAD"], options);
+      await exec(
+        "git",
+        ["update-ref", "refs/remotes/origin/release/stable", "HEAD"],
+        options,
+      );
+      await exec(
+        "git",
+        ["symbolic-ref", "refs/remotes/origin/HEAD", ref],
+        options,
+      );
+
+      expect(await getDefaultBranchName(cwd)).toBe(branch);
+    });
+
     it("returns undefined when origin/HEAD cannot be resolved", async () => {
       const cwd = await gitdir({
         "a.js": 'export default "a"',

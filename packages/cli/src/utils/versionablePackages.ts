@@ -27,7 +27,7 @@ async function resolveConfiguredBaseBranch(
     ],
     { nodeOptions },
   );
-  const matchingRefs = stdout.trim();
+  const matchingRefs = stdout.replace(/\r?\n$/, "");
   if (exitCode !== 0 || !matchingRefs) return branch;
 
   const refs = new Set(matchingRefs.split(/\r?\n/));
@@ -35,7 +35,7 @@ async function resolveConfiguredBaseBranch(
 
   const { stdout: remotes } = await exec("git", ["remote"], { nodeOptions });
   const trackingRefs = remotes
-    .trim()
+    .replace(/\r?\n$/, "")
     .split(/\r?\n/)
     .map((remote) => `${remotePrefix}${remote}/${branch}`)
     .filter((ref) => refs.has(ref));

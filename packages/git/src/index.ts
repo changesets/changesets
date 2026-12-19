@@ -356,7 +356,8 @@ export async function getDefaultBranchName(
       return undefined;
     }
 
-    const remoteBranchRef = symbolicRefCmd.stdout.toString().trim();
+    // Unicode whitespace can be part of a ref name.
+    const remoteBranchRef = symbolicRefCmd.stdout.replace(/\r?\n$/, "");
     const originPrefix = "refs/remotes/origin/";
     if (!remoteBranchRef.startsWith(originPrefix)) {
       return undefined;

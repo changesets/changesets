@@ -175,20 +175,25 @@ describe("status", { tags: ["slow"] }, () => {
     `);
   });
 
-  it.each(["origin", "upstream"])(
-    "should compare the configured base branch tracked by %s",
-    async (remote) => {
+  it.each([
+    ["origin", "release/stable"],
+    ["upstream", "release/stable"],
+    ["origin", "release/stable\u3000"],
+    ["origin\u3000", "release/stable"],
+  ])(
+    "should compare the configured base branch %s/%s",
+    async (remote, branch) => {
       const cwd = await gitdir({
         "package.json": JSON.stringify({ name: "pkg-a", version: "1.0.0" }),
         ".changeset/config.json": JSON.stringify({
-          baseBranch: "release/stable",
+          baseBranch: branch,
         }),
       });
       const gitOptions = { nodeOptions: { cwd }, throwOnError: true };
       await exec("git", ["remote", "add", remote, "."], gitOptions);
       await exec(
         "git",
-        ["update-ref", `refs/remotes/${remote}/release/stable`, "HEAD"],
+        ["update-ref", `refs/remotes/${remote}/${branch}`, "HEAD"],
         gitOptions,
       );
       await outputFile(path.join(cwd, "index.js"), "export default 1;");
@@ -196,15 +201,15 @@ describe("status", { tags: ["slow"] }, () => {
       await git.commit("Add the package entry point", cwd);
 
       await expect(status({ cwd })).rejects.toBeInstanceOf(ExitError);
-      await expect(status({ cwd, since: "release/stable" })).rejects.toThrow(
-        'Failed to find where HEAD diverged from "release/stable"',
+      await expect(status({ cwd, since: branch })).rejects.toThrow(
+        `Failed to find where HEAD diverged from "${branch}"`,
       );
 
-      await exec("git", ["tag", "release/stable"], gitOptions);
+      await exec("git", ["tag", branch], gitOptions);
       await expect(status({ cwd })).rejects.toBeInstanceOf(ExitError);
-      await expect(
-        status({ cwd, since: "release/stable" }),
-      ).resolves.toMatchObject({ releases: [] });
+      await expect(status({ cwd, since: branch })).resolves.toMatchObject({
+        releases: [],
+      });
     },
   );
 
