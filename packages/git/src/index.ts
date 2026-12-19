@@ -282,10 +282,13 @@ export async function getChangedPackagesSinceRef({
   cwd,
   ref,
   changedFilePatterns = ["**"],
+  onMatchedFile,
 }: {
   cwd: string;
   ref: string;
   changedFilePatterns?: readonly string[];
+  /** A matching path relative to each changed package, for diagnostics. */
+  onMatchedFile?: (pkg: Package, file: string) => void;
 }): Promise<Package[]> {
   const changedFiles = await getChangedFilesSince({ ref, cwd, fullPath: true });
 
@@ -308,10 +311,11 @@ export async function getChangedPackagesSinceRef({
         }
       }
 
-      return (
-        changedPackageFiles.length > 0 &&
-        globMatchSome(changedPackageFiles, changedFilePatterns)
-      );
+      if (!changedPackageFiles.length) return false;
+      const file = firstMatch(changedPackageFiles, changedFilePatterns);
+      if (file === undefined) return false;
+      onMatchedFile?.(pkg, file);
+      return true;
     });
 }
 
@@ -360,14 +364,12 @@ export async function remoteTagExists(tagStr: string, cwd: string) {
   return tagExists;
 }
 
-function globMatchSome(
+function firstMatch(
   paths: readonly string[],
-  patterns?: readonly string[],
-): boolean {
-  if (!patterns) return paths.length > 0;
-
+  patterns: readonly string[],
+): string | undefined {
   const matchers = patterns.map((p) => picomatch(p, undefined, true));
-  return paths.some((path) => {
+  return paths.find((path) => {
     if (path.includes("\\")) {
       path = path.replace(/\\/g, "/");
     }

@@ -482,8 +482,12 @@ describe("status", { tags: ["slow"] }, () => {
     await git.add(".", cwd);
     await git.commit("updated a", cwd);
 
+    const warn = vi.spyOn(log, "warn").mockImplementation(() => {});
     const promise = status({ cwd, since: "main" });
     await expect(promise).rejects.toThrow();
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("packages/pkg-a/src/a.js:1"),
+    );
   });
 
   it("should not exit early with a non-zero error code when there are changed packages matching the pattern and appropriate changeset", async () => {
