@@ -78,6 +78,11 @@ export const WrittenConfigSchema = v.object({
     "Packages that should not be released.",
     [],
   ),
+  onSkippedPackageInChangeset: rootKey(
+    v.union([v.literal("ignore"), v.literal("warn"), v.literal("error")]),
+    "How to handle changesets that reference packages which won't be released (ignored, private with publishing off, or unversioned). `\"ignore\"` keeps the current silent behavior. `\"warn\"` logs a warning listing each skipped package and its changeset. `\"error\"` throws, failing the run.",
+    "ignore",
+  ),
   fixed: rootKey(
     PackageGroupSchema,
     "Packages that should always be released together with the same version.",

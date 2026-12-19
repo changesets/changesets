@@ -1,5 +1,9 @@
 import { shouldSkipPackage } from "@changesets/should-skip-package";
-import type { Config, NewChangeset, Package } from "@changesets/types";
+import type {
+  Config,
+  NewChangeset,
+  Package,
+} from "@changesets/types";
 import type { InternalRelease } from "./types.ts";
 import { mapGetOrThrowInternal } from "./utils.ts";
 
@@ -10,6 +14,11 @@ const changeTypes = {
   none: 0,
 } as const;
 
+export interface SkippedPackage {
+  name: string;
+  changesetId: string;
+}
+
 /**
  * Flattens a list of changesets into a package->release-type map
  */
@@ -17,8 +26,12 @@ export function flattenReleases(
   changesets: NewChangeset[],
   packagesByName: Map<string, Package>,
   config: Config,
-): Map<string, InternalRelease> {
+): {
+  releases: Map<string, InternalRelease>;
+  skipped: SkippedPackage[];
+} {
   const releases: Map<string, InternalRelease> = new Map();
+  const skipped: SkippedPackage[] = [];
 
   // Iterate each changeset and its affected packages (`releases`)
   for (const changeset of changesets) {
@@ -35,7 +48,10 @@ export function flattenReleases(
         ignore: config.ignore,
         allowPrivatePackages: config.privatePackages.version,
       });
-      if (isSkipped) continue;
+      if (isSkipped) {
+        skipped.push({ name, changesetId: changeset.id });
+        continue;
+      }
 
       const release = releases.get(name);
 
@@ -59,5 +75,5 @@ export function flattenReleases(
     }
   }
 
-  return releases;
+  return { releases, skipped };
 }

@@ -147,7 +147,36 @@ export function assembleReleasePlan(
   // releases is, at this point a list of all packages we are going to releases,
   // flattened down to one release per package, having a reference back to their
   // changesets, and with a calculated new versions
-  const releases = flattenReleases(relevantChangesets, packagesByName, config);
+  const { releases, skipped } = flattenReleases(
+    relevantChangesets,
+    packagesByName,
+    config,
+  );
+
+  // Surface skipped packages according to `onSkippedPackageInChangeset`.
+  // `"ignore"` (default) preserves the current silent behavior.
+  // `"warn"` logs each skipped package and its changeset.
+  // `"error"` throws, failing the run so the problem can't be missed.
+  if (skipped.length > 0) {
+    const byChangeset = new Map<string, string[]>();
+    for (const { name, changesetId } of skipped) {
+      const prev = byChangeset.get(changesetId);
+      byChangeset.set(changesetId, prev ? [...prev, name] : [name]);
+    }
+    const lines = Array.from(byChangeset.entries()).map(
+      ([changesetId, names]) =>
+        `  - changeset "${changesetId}": ${names.join(", ")}`,
+    );
+    const message =
+      `Changesets reference packages that won't be released:\n${lines.join("\n")}\n` +
+      `Set \`onSkippedPackageInChangeset\` to \`"ignore"\` in .changeset/config.json to silence this.`;
+    if (config.onSkippedPackageInChangeset === "error") {
+      throw new Error(message);
+    }
+    if (config.onSkippedPackageInChangeset === "warn") {
+      console.warn(message);
+    }
+  }
 
   // Unlike the config/CLI validation graphs, this graph intentionally includes
   // devDependencies. While devDeps don't cause version bumps (determineDependents
