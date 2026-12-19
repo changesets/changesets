@@ -213,6 +213,9 @@ importers:
       '@manypkg/get-packages':
         specifier: ^3.1.0
         version: 3.1.0
+      '@mattbusel/throng-review':
+        specifier: https://github.com/Mattbusel/throng/releases/download/review-npm-v0.2.0/mattbusel-throng-review-0.2.0.tgz
+        version: https://github.com/Mattbusel/throng/releases/download/review-npm-v0.2.0/mattbusel-throng-review-0.2.0.tgz
       '@pnpm/deps.graph-sequencer':
         specifier: ^1100.0.1
         version: 1100.0.1
@@ -685,6 +688,12 @@ packages:
   '@manypkg/tools@2.1.2':
     resolution: {integrity: sha512-6QEf6yqFbETdwGITKq57aYoPfX/3K8XFNwsAlx0C1M7o8cb79sv1M3w+tWuWvIcSbNqrLF7OD7YpZMVVz335hQ==}
     engines: {node: '>=20.0.0'}
+
+  '@mattbusel/throng-review@https://github.com/Mattbusel/throng/releases/download/review-npm-v0.2.0/mattbusel-throng-review-0.2.0.tgz':
+    resolution: {integrity: sha512-JzaiF95W0Uk2ZO1td929klzfFVaculf8NV9L4T0bCo5f4A2cl/tBaVbEzWgPm56043caDCVsw57m63LJSdHdDQ==, tarball: https://github.com/Mattbusel/throng/releases/download/review-npm-v0.2.0/mattbusel-throng-review-0.2.0.tgz}
+    version: 0.2.0
+    engines: {node: '>=20'}
+    hasBin: true
 
   '@mswjs/interceptors@0.44.0':
     resolution: {integrity: sha512-IYHevRStF4ijM20GI9c9Ndhw483NSAjCydQhUr4/zIB0BNLsTVw3vFAxTo6TlvX4QnV60wEHttUa9539TTAq+A==}
@@ -2886,6 +2895,8 @@ snapshots:
       jju: 1.4.0
       tinyglobby: 0.2.17
       yaml: 2.9.1
+
+  '@mattbusel/throng-review@https://github.com/Mattbusel/throng/releases/download/review-npm-v0.2.0/mattbusel-throng-review-0.2.0.tgz': {}
 
   '@mswjs/interceptors@0.44.0':
     dependencies:
