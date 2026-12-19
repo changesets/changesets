@@ -1,5 +1,11 @@
 # @changesets/write
 
+## 1.1.1
+
+### Patch Changes
+
+- [#2432](https://github.com/changesets/changesets/pull/2432) [`41c930d`](https://github.com/changesets/changesets/commit/41c930d87d0209834eda4d4ec5e91bd8bbdd9cc2) Thanks [@beeequeue](https://github.com/beeequeue)! - Removed extra whitespace in new changesets' frontmatter
+
 ## 1.1.0
 
 ### Minor Changes

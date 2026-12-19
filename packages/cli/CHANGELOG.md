@@ -1,5 +1,23 @@
 # @changesets/cli
 
+## 3.2.0
+
+### Minor Changes
+
+- [#2392](https://github.com/changesets/changesets/pull/2392) [`38ee0a8`](https://github.com/changesets/changesets/commit/38ee0a85bbf6975e1846a97013e370c1aec790df) Thanks [@beeequeue](https://github.com/beeequeue)! - Added `--allow-no-changes` to the `status` and `version` commands, which makes them exit with code 0 if no changesets are found.
+
+  _This should make them behave how they did in v2._
+
+### Patch Changes
+
+- [#2391](https://github.com/changesets/changesets/pull/2391) [`e396840`](https://github.com/changesets/changesets/commit/e396840fa3fd1125e8b0a3705c728196716ad7e8) Thanks [@beeequeue](https://github.com/beeequeue)! - Fixed `version` command looking for `.changeset/` in the cwd instead of the root workspace
+
+- [#2431](https://github.com/changesets/changesets/pull/2431) [`ae21741`](https://github.com/changesets/changesets/commit/ae21741a4e15598cd9346ff88a3b102a64c29714) Thanks [@Andarist](https://github.com/Andarist)! - Fixed interactive 2FA in `changeset publish` on Windows, where the terminal was left in raw mode and the package manager could not react to key presses, such as Enter to open the authentication URL.
+
+- [#2432](https://github.com/changesets/changesets/pull/2432) [`41c930d`](https://github.com/changesets/changesets/commit/41c930d87d0209834eda4d4ec5e91bd8bbdd9cc2) Thanks [@beeequeue](https://github.com/beeequeue)! - Removed extra whitespace in new changesets' frontmatter
+- Updated dependencies [[`41c930d`](https://github.com/changesets/changesets/commit/41c930d87d0209834eda4d4ec5e91bd8bbdd9cc2)]:
+  - @changesets/write@1.1.1
+
 ## 3.1.0
 
 ### Minor Changes

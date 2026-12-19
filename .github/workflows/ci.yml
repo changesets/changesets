@@ -109,6 +109,11 @@ jobs:
         env:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
+          # npm 11.21 quotes the bin name it passes to cmd.exe, which makes `%~dp0` in pnpm's
+          # .cmd shims resolve to the current directory, so `npx` can't find bins in tests that
+          # link the repo's node_modules. PowerShell shims are unaffected.
+          # TODO: Remove once https://github.com/npm/cli/pull/10351 ships.
+          npm_config_script_shell: pwsh
 
       # Run coverage only once on Ubuntu & node 24 to avoid duplicate codecov uploads
       - name: Vitest tests with coverage
