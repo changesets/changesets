@@ -1,4 +1,9 @@
 #!/usr/bin/env node
-"use strict";
 
-require("./");
+if (globalThis.process?.getBuiltinModule) {
+  const { enableCompileCache } =
+    globalThis.process.getBuiltinModule("node:module");
+  enableCompileCache();
+}
+
+await import("@changesets/cli");

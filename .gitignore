@@ -1,6 +1,7 @@
-node_modules/
-*error.log
-scratchings.js
-dist/
-.env
+.idea/
 coverage/
+dist/
+node_modules/
+.env
+*error.log
+/docs/.vitepress/cache/

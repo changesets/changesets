@@ -1,30 +1,57 @@
-import path from "path";
-import fs from "fs-extra";
-import spawn from "spawndamnit";
-import fileUrl from "file-url";
-import { gitdir, tempdir } from "@changesets/test-utils";
-import writeChangeset from "@changesets/write";
-
+import fs from "node:fs/promises";
+import path from "node:path";
+import { gitdir, outputFile, shallowClone } from "@changesets/test-utils";
+import { writeChangeset } from "@changesets/write";
+import { exec } from "tinyexec";
+import { describe, expect, it } from "vitest";
 import {
-  getCommitsThatAddFiles,
-  getChangedFilesSince,
   add,
   commit,
-  tag,
-  getDivergedCommit,
-  getChangedPackagesSinceRef,
-  getChangedChangesetFilesSinceRef,
   getAllTags,
-  tagExists,
+  getChangedChangesetFilesSinceRef,
+  getChangedFilesSince,
+  getChangedPackagesSinceRef,
+  getCommitsThatAddFiles,
   getCurrentCommitId,
-} from "./";
+  getDivergedCommit,
+  remoteTagExists,
+  tag,
+  tagExists,
+} from "./index.ts";
 
 async function getCommitCount(cwd: string) {
-  const cmd = await spawn("git", ["rev-list", "--count", "HEAD"], { cwd });
+  const cmd = await exec("git", ["rev-list", "--count", "HEAD"], {
+    nodeOptions: { cwd },
+  });
   return parseInt(cmd.stdout.toString(), 10);
 }
 
-describe("git", () => {
+/**
+ * Creates a number of empty commits; this is useful to ensure
+ * that a particular commit doesn't make it into a shallow clone.
+ */
+async function createDummyCommits(count: number, cwd: string) {
+  for (let i = 0; i < count; i++) {
+    // oxlint-disable-next-line no-await-in-loop
+    await commit("dummy commit", cwd);
+  }
+}
+
+async function addFileAndCommit(file: string, cwd: string) {
+  await add(file, cwd);
+  await commit(`add file ${file}`, cwd);
+  const commitSha = await getCurrentCommitId({ cwd });
+  return commitSha;
+}
+
+async function renameFileAndCommit(fileA: string, fileB: string, cwd: string) {
+  await fs.rename(path.join(cwd, fileA), path.join(cwd, fileB));
+  await add(fileA, cwd);
+  await add(fileB, cwd);
+  await commit(`rename file ${fileA} to ${fileB}`, cwd);
+}
+
+describe("git", { tags: ["slow"] }, () => {
   describe("getDivergedCommit", () => {
     it("should return same commit when branches have not diverged", async () => {
       const cwd = await gitdir({
@@ -34,7 +61,7 @@ describe("git", () => {
 
       const firstSha = await getCurrentCommitId({ cwd });
 
-      await fs.outputFile(path.join(cwd, "b.js"), 'export default "updated b"');
+      await outputFile(path.join(cwd, "b.js"), 'export default "updated b"');
       await commit("update b", cwd);
 
       const secondSha = await getCurrentCommitId({ cwd });
@@ -53,9 +80,11 @@ describe("git", () => {
       const mainSha = await getCurrentCommitId({ cwd });
 
       // Create a new branch, and add a commit to it.
-      await spawn("git", ["checkout", "-b", "my-branch"], { cwd });
+      await exec("git", ["checkout", "-b", "my-branch"], {
+        nodeOptions: { cwd },
+      });
 
-      await fs.outputFile(path.join(cwd, "b.js"), 'export default "updated b"');
+      await outputFile(path.join(cwd, "b.js"), 'export default "updated b"');
       await commit("update b", cwd);
 
       // Now, get the latest commit from our new branch.
@@ -75,11 +104,11 @@ describe("git", () => {
         "b.js": 'export default "b"',
       });
 
-      await fs.outputFile(path.join(cwd, "a.js"), 'export default "updated a"');
+      await outputFile(path.join(cwd, "a.js"), 'export default "updated a"');
       await add("a.js", cwd);
 
-      const gitCmd = await spawn("git", ["diff", "--name-only", "--cached"], {
-        cwd,
+      const gitCmd = await exec("git", ["diff", "--name-only", "--cached"], {
+        nodeOptions: { cwd },
       });
       const stagedFiles = gitCmd.stdout
         .toString()
@@ -96,13 +125,13 @@ describe("git", () => {
         "c.js": 'export default "c"',
       });
 
-      await fs.outputFile(path.join(cwd, "a.js"), 'export default "updated a"');
-      await fs.outputFile(path.join(cwd, "c.js"), 'export default "updated c"');
+      await outputFile(path.join(cwd, "a.js"), 'export default "updated a"');
+      await outputFile(path.join(cwd, "c.js"), 'export default "updated c"');
       await add("a.js", cwd);
       await add("c.js", cwd);
 
-      const gitCmd = await spawn("git", ["diff", "--name-only", "--cached"], {
-        cwd,
+      const gitCmd = await exec("git", ["diff", "--name-only", "--cached"], {
+        nodeOptions: { cwd },
       });
       const stagedFiles = gitCmd.stdout
         .toString()
@@ -120,18 +149,18 @@ describe("git", () => {
         "foo/b.js": 'export default "b"',
       });
 
-      await fs.outputFile(
+      await outputFile(
         path.join(cwd, "foo/a.js"),
-        'export default "updated a"'
+        'export default "updated a"',
       );
-      await fs.outputFile(
+      await outputFile(
         path.join(cwd, "foo/b.js"),
-        'export default "updated b"'
+        'export default "updated b"',
       );
       await add("foo", cwd);
 
-      const gitCmd = await spawn("git", ["diff", "--name-only", "--cached"], {
-        cwd,
+      const gitCmd = await exec("git", ["diff", "--name-only", "--cached"], {
+        nodeOptions: { cwd },
       });
       const stagedFiles = gitCmd.stdout
         .toString()
@@ -148,12 +177,12 @@ describe("git", () => {
         "a.js": 'export default "a"',
       });
 
-      await fs.outputFile(path.join(cwd, "a.js"), 'export default "updated a"');
+      await outputFile(path.join(cwd, "a.js"), 'export default "updated a"');
       await add("a.js", cwd);
       await commit("update a.js", cwd);
 
-      const gitCmd = await spawn("git", ["log", "-1", "--pretty=%B"], {
-        cwd,
+      const gitCmd = await exec("git", ["log", "-1", "--pretty=%B"], {
+        nodeOptions: { cwd },
       });
       const commitMessage = gitCmd.stdout.toString().trim();
 
@@ -181,15 +210,15 @@ describe("git", () => {
         "a.js": 'export default "a"',
       });
 
-      const head = await spawn("git", ["rev-parse", "HEAD"], { cwd });
+      const head = await exec("git", ["rev-parse", "HEAD"], {
+        nodeOptions: { cwd },
+      });
       await tag("tag_message", cwd);
 
       // Gets the hash of the commit the tag is referring to, not the hash of the tag itself
-      const tagRef = await spawn(
-        "git",
-        ["rev-list", "-n", "1", "tag_message"],
-        { cwd }
-      );
+      const tagRef = await exec("git", ["rev-list", "-n", "1", "tag_message"], {
+        nodeOptions: { cwd },
+      });
       expect(tagRef).toEqual(head);
     });
 
@@ -199,28 +228,30 @@ describe("git", () => {
         "b.js": 'export default "b"',
       });
 
-      const initialHead = await spawn("git", ["rev-parse", "HEAD"], {
-        cwd,
+      const initialHead = await exec("git", ["rev-parse", "HEAD"], {
+        nodeOptions: { cwd },
       });
       await tag("tag_message", cwd);
 
-      await fs.outputFile(path.join(cwd, "b.js"), 'export default "updated b"');
+      await outputFile(path.join(cwd, "b.js"), 'export default "updated b"');
       await add("b.js", cwd);
       await commit("update b", cwd);
 
-      const newHead = await spawn("git", ["rev-parse", "HEAD"], { cwd });
+      const newHead = await exec("git", ["rev-parse", "HEAD"], {
+        nodeOptions: { cwd },
+      });
       await tag("new_tag", cwd);
 
       // Gets the hash of the commit the tag is referring to, not the hash of the tag itself
-      const firstTagRef = await spawn(
+      const firstTagRef = await exec(
         "git",
         ["rev-list", "-n", "1", "tag_message"],
-        { cwd }
+        { nodeOptions: { cwd } },
       );
-      const secondTagRef = await spawn(
+      const secondTagRef = await exec(
         "git",
         ["rev-list", "-n", "1", "new_tag"],
-        { cwd }
+        { nodeOptions: { cwd } },
       );
 
       expect(firstTagRef).toEqual(initialHead);
@@ -248,6 +279,26 @@ describe("git", () => {
     });
   });
 
+  describe("remoteTagExists", () => {
+    it("does not match the tag of a scoped package with the same suffix", async () => {
+      const cwd = await gitdir({
+        "a.js": 'export default "a"',
+      });
+
+      await exec("git", ["remote", "add", "origin", cwd], {
+        nodeOptions: { cwd },
+      });
+      await exec("git", ["tag", "@scope/pkg@1.0.0"], { nodeOptions: { cwd } });
+
+      expect(await remoteTagExists("pkg@1.0.0", cwd)).toBe(false);
+      expect(await remoteTagExists("@scope/pkg@1.0.0", cwd)).toBe(true);
+
+      await exec("git", ["tag", "pkg@1.0.0"], { nodeOptions: { cwd } });
+
+      expect(await remoteTagExists("pkg@1.0.0", cwd)).toBe(true);
+    });
+  });
+
   describe("getCommitsThatAddFiles", () => {
     it("should get the hash of the commit that added a file", async () => {
       const cwd = await gitdir({
@@ -255,7 +306,9 @@ describe("git", () => {
       });
 
       const headSha = await getCurrentCommitId({ cwd });
-      const commitHash = await getCommitsThatAddFiles(["a.js"], { cwd });
+      const commitHash = await getCommitsThatAddFiles(["a.js"], {
+        cwd,
+      });
 
       expect(commitHash).toEqual([headSha]);
     });
@@ -267,41 +320,6 @@ describe("git", () => {
       // the clone.
       const shallowCloneDeepeningAmount = 50;
 
-      /**
-       * Creates a number of empty commits; this is useful to ensure
-       * that a particular commit doesn't make it into a shallow clone.
-       */
-      async function createDummyCommits(count: number, cwd: string) {
-        for (let i = 0; i < count; i++) {
-          await commit("dummy commit", cwd);
-        }
-      }
-
-      async function addFileAndCommit(file: string, cwd: string) {
-        await add(file, cwd);
-        await commit(`add file ${file}`, cwd);
-        const commitSha = await getCurrentCommitId({ cwd });
-        return commitSha;
-      }
-
-      async function createShallowClone(
-        depth: number,
-        cwd: string
-      ): Promise<string> {
-        // Make a 1-commit-deep shallow clone of this repo
-        const cloneDir = tempdir();
-        await spawn(
-          "git",
-          // Note: a file:// URL is needed in order to make a shallow clone of
-          // a local repo
-          ["clone", "--depth", depth.toString(), fileUrl(cwd), "."],
-          {
-            cwd: cloneDir,
-          }
-        );
-        return cloneDir;
-      }
-
       it("reads the SHA of a file-add without deepening if commit already included in the shallow clone", async () => {
         const cwd = await gitdir({
           "a.js": 'export default "a"',
@@ -311,10 +329,10 @@ describe("git", () => {
         // the commit we're going to scan for is the latest commit,
         // so will be in the shallow clone immediately without deepening
         await createDummyCommits(10, cwd);
-        await fs.outputFile(path.join(cwd, "b.js"), 'export default "b"');
+        await outputFile(path.join(cwd, "b.js"), 'export default "b"');
         const originalCommit = await addFileAndCommit("b.js", cwd);
 
-        const clone = await createShallowClone(5, cwd);
+        const clone = await shallowClone(cwd, 5);
 
         // This file was added in the head commit, so will definitely be in our
         // 1-commit clone.
@@ -333,11 +351,11 @@ describe("git", () => {
         // We're going to create a repo where the commit we're looking for isn't
         // in the shallow clone, so we'll need to deepen it to locate it.
         await createDummyCommits((shallowCloneDeepeningAmount * 2) / 3, cwd);
-        await fs.outputFile(path.join(cwd, "b.js"), 'export default "b"');
+        await outputFile(path.join(cwd, "b.js"), 'export default "b"');
         const originalCommit = await addFileAndCommit("b.js", cwd);
         await createDummyCommits((shallowCloneDeepeningAmount * 2) / 3, cwd);
 
-        const clone = await createShallowClone(5, cwd);
+        const clone = await shallowClone(cwd, 5);
 
         // Finding this commit will require deepening the clone until it appears.
         const commit = (
@@ -360,7 +378,7 @@ describe("git", () => {
         // of the repo history, and coping with a commit that has no parent.
         const originalCommit = await getCurrentCommitId({ cwd });
         await createDummyCommits(shallowCloneDeepeningAmount * 2, cwd);
-        const clone = await createShallowClone(5, cwd);
+        const clone = await shallowClone(cwd, 5);
 
         // Finding this commit will require fully deepening the repo
         const commit = (
@@ -382,22 +400,121 @@ describe("git", () => {
         // for the files that succeed.
         await createDummyCommits(shallowCloneDeepeningAmount, cwd);
 
-        await fs.outputFile(path.join(cwd, "b.js"), 'export default "b"');
+        await outputFile(path.join(cwd, "b.js"), 'export default "b"');
         const originalCommit1 = await addFileAndCommit("b.js", cwd);
 
         await createDummyCommits(shallowCloneDeepeningAmount, cwd);
 
-        await fs.outputFile(path.join(cwd, "c.js"), 'export default "c"');
+        await outputFile(path.join(cwd, "c.js"), 'export default "c"');
         const originalCommit2 = await addFileAndCommit("c.js", cwd);
 
-        const clone = await createShallowClone(5, cwd);
+        const clone = await shallowClone(cwd, 5);
 
         const commits = await getCommitsThatAddFiles(
           ["b.js", "this-file-does-not-exist", "c.js"],
-          { cwd: clone }
+          { cwd: clone },
         );
 
         expect(commits).toEqual([originalCommit1, undefined, originalCommit2]);
+      });
+
+      it("reads the SHA of a file-add even if renamed", async () => {
+        const cwd = await gitdir({
+          "a.js": 'export default "a"',
+        });
+        const originalCommit = await getCurrentCommitId({ cwd });
+
+        await renameFileAndCommit("a.js", "b.js", cwd);
+
+        const clone = await shallowClone(cwd, 1);
+        const commits = await getCommitsThatAddFiles(["b.js"], { cwd: clone });
+        expect(commits).toEqual([originalCommit]);
+      });
+
+      it("reads the SHA of a file-add even if renamed in later commits", async () => {
+        const cwd = await gitdir({});
+        await outputFile(path.join(cwd, "a.js"), 'export default "a"');
+        const originalCommit = await addFileAndCommit("a.js", cwd);
+
+        await renameFileAndCommit("a.js", "b.js", cwd);
+
+        const clone = await shallowClone(cwd, 1);
+        const commits = await getCommitsThatAddFiles(["b.js"], { cwd: clone });
+        expect(commits).toEqual([originalCommit]);
+      });
+
+      it("reads the SHA of a file-add when tweaked then moved to pre", async () => {
+        const cwd = await gitdir({});
+        await outputFile(path.join(cwd, "a.js"), 'export default "Andarist"');
+        const originalCommit = await addFileAndCommit("a.js", cwd);
+
+        await outputFile(
+          path.join(cwd, "a.js"),
+          'export default "Andarist tweaked"',
+        );
+        await add("a.js", cwd);
+        await commit("tweak a.js", cwd);
+
+        await fs.mkdir(path.join(cwd, "pre"));
+        await renameFileAndCommit("a.js", "pre/a.js", cwd);
+
+        const clone = await shallowClone(cwd, 1);
+        const commits = await getCommitsThatAddFiles(["pre/a.js"], {
+          cwd: clone,
+        });
+        expect(commits).toEqual([originalCommit]);
+      });
+
+      it("reads the SHA of a file-add when moved to pre then tweaked", async () => {
+        const cwd = await gitdir({});
+        await outputFile(path.join(cwd, "a.js"), 'export default "bluwy"');
+        const originalCommit = await addFileAndCommit("a.js", cwd);
+
+        await fs.mkdir(path.join(cwd, "pre"));
+        await renameFileAndCommit("a.js", "pre/a.js", cwd);
+
+        await outputFile(
+          path.join(cwd, "pre/a.js"),
+          'export default "bluwy tweaked"',
+        );
+        await add("pre/a.js", cwd);
+        await commit("tweak pre/a.js", cwd);
+
+        const clone = await shallowClone(cwd, 1);
+        const commits = await getCommitsThatAddFiles(["pre/a.js"], {
+          cwd: clone,
+        });
+        expect(commits).toEqual([originalCommit]);
+      });
+
+      it("reads the SHA of a file-add even if it is an exact copy of a previously added file", async () => {
+        const cwd = await gitdir({});
+        await outputFile(path.join(cwd, "a.js"), 'export default "foo"');
+        await addFileAndCommit("a.js", cwd);
+
+        await outputFile(path.join(cwd, "b.js"), 'export default "foo"');
+        const secondCommit = await addFileAndCommit("b.js", cwd);
+
+        const clone = await shallowClone(cwd, 2);
+        const commits = await getCommitsThatAddFiles(["b.js"], { cwd: clone });
+        expect(commits).toEqual([secondCommit]);
+      });
+
+      it("reads the SHA of a file-add even if it is highly similar to a previously added file", async () => {
+        const cwd = await gitdir({});
+        const contentA =
+          "---\n'pkg': patch\n---\n\nThis is a rather long and completely identical summary sentence to ensure Git detects similarity. Adds a brand new function export: foo\n";
+        await outputFile(path.join(cwd, "a.md"), contentA);
+        await addFileAndCommit("a.md", cwd);
+
+        const contentB =
+          "---\n'pkg': patch\n---\n\nThis is a rather long and completely identical summary sentence to ensure Git detects similarity. Adds a brand new function export: bar\n";
+        await outputFile(path.join(cwd, "b.md"), contentB);
+        const secondCommit = await addFileAndCommit("b.md", cwd);
+
+        const clone = await shallowClone(cwd, 2);
+        const commits = await getCommitsThatAddFiles(["b.md"], { cwd: clone });
+        expect(commits).toEqual([secondCommit]);
       });
     });
   });
@@ -442,12 +559,12 @@ describe("git", () => {
       });
 
       const firstRef = await getCurrentCommitId({ cwd });
-      await fs.outputFile(path.join(cwd, "b.js"), 'export default "updated b"');
+      await outputFile(path.join(cwd, "b.js"), 'export default "updated b"');
       await add("b.js", cwd);
       await commit("update b.js", cwd);
 
       const secondRef = await getCurrentCommitId({ cwd });
-      await fs.outputFile(path.join(cwd, "d.js"), 'export default "updated d"');
+      await outputFile(path.join(cwd, "d.js"), 'export default "updated d"');
       await add("d.js", cwd);
       await commit("update d.js", cwd);
 
@@ -472,16 +589,16 @@ describe("git", () => {
 
       const ref = await getCurrentCommitId({ cwd });
 
-      await fs.outputFile(
+      await outputFile(
         path.join(cwd, "packages/pkg-b/b.js"),
-        'export default "updated b"'
+        'export default "updated b"',
       );
       await add("packages/pkg-b/b.js", cwd);
       await commit("update b.js", cwd);
 
-      await fs.outputFile(
+      await outputFile(
         path.join(cwd, "packages/pkg-c/c.js"),
-        'export default "updated c"'
+        'export default "updated c"',
       );
       await add("packages/pkg-c/c.js", cwd);
       await commit("update c.js", cwd);
@@ -515,20 +632,23 @@ describe("git", () => {
           private: true,
           workspaces: ["packages/*"],
         }),
+        "package-lock.json": "",
         "packages/pkg-a/package.json": JSON.stringify({
           name: "pkg-a",
         }),
         "packages/pkg-a/a.js": 'export default "a"',
       });
 
-      await fs.outputFile(
+      await outputFile(
         path.join(cwd, "packages/pkg-a/a.js"),
-        'export default "updated a"'
+        'export default "updated a"',
       );
       await add("packages/pkg-a/a.js", cwd);
       await commit("update a.js", cwd);
 
-      await spawn("git", ["checkout", "-b", "new-branch"], { cwd });
+      await exec("git", ["checkout", "-b", "new-branch"], {
+        nodeOptions: { cwd },
+      });
       const changedPackages = await getChangedPackagesSinceRef({
         cwd,
         ref: "main",
@@ -542,6 +662,7 @@ describe("git", () => {
           private: true,
           workspaces: ["packages/*"],
         }),
+        "package-lock.json": "",
         "packages/pkg-a/package.json": JSON.stringify({
           name: "pkg-a",
         }),
@@ -556,23 +677,25 @@ describe("git", () => {
         }),
       });
 
-      await spawn("git", ["checkout", "-b", "new-branch"], { cwd });
+      await exec("git", ["checkout", "-b", "new-branch"], {
+        nodeOptions: { cwd },
+      });
 
-      await fs.outputFile(
+      await outputFile(
         path.join(cwd, "packages/pkg-b/package.json"),
         JSON.stringify({
           name: "pkg-b",
           private: true,
-        })
+        }),
       );
       await commit("update pkg-b", cwd);
 
-      await fs.outputFile(
+      await outputFile(
         path.join(cwd, "packages/pkg-d/package.json"),
         JSON.stringify({
           name: "pkg-d",
           private: true,
-        })
+        }),
       );
       await commit("update pkg-d", cwd);
 
@@ -593,6 +716,7 @@ describe("git", () => {
           private: true,
           workspaces: ["packages/*", "packages/*/examples/*"],
         }),
+        "package-lock.json": "",
         "packages/pkg-a/package.json": JSON.stringify({
           name: "pkg-a",
         }),
@@ -601,13 +725,15 @@ describe("git", () => {
         }),
       });
 
-      await spawn("git", ["checkout", "-b", "new-branch"], { cwd });
+      await exec("git", ["checkout", "-b", "new-branch"], {
+        nodeOptions: { cwd },
+      });
 
       const newFilePath = "packages/pkg-a/examples/example-a/file.js";
 
-      await fs.outputFile(
+      await outputFile(
         path.join(cwd, newFilePath),
-        "console.log('hello world');"
+        "console.log('hello world');",
       );
 
       await add(newFilePath, cwd);
@@ -629,6 +755,7 @@ describe("git", () => {
           private: true,
           workspaces: ["packages/*/examples/*", "packages/*"],
         }),
+        "package-lock.json": "",
         "packages/pkg-a/package.json": JSON.stringify({
           name: "pkg-a",
         }),
@@ -637,13 +764,15 @@ describe("git", () => {
         }),
       });
 
-      await spawn("git", ["checkout", "-b", "new-branch"], { cwd });
+      await exec("git", ["checkout", "-b", "new-branch"], {
+        nodeOptions: { cwd },
+      });
 
       const newFilePath = "packages/pkg-a/examples/example-a/file.js";
 
-      await fs.outputFile(
+      await outputFile(
         path.join(cwd, newFilePath),
-        "console.log('hello world');"
+        "console.log('hello world');",
       );
 
       await add(newFilePath, cwd);
@@ -665,19 +794,19 @@ describe("git", () => {
           private: true,
           workspaces: ["packages/*"],
         }),
+        "package-lock.json": "",
         "packages/pkg-a/package.json": JSON.stringify({
           name: "pkg-a",
         }),
       });
 
-      await spawn("git", ["checkout", "-b", "new-branch"], { cwd });
+      await exec("git", ["checkout", "-b", "new-branch"], {
+        nodeOptions: { cwd },
+      });
 
       const newFilePath = "packages/pkg-a/__tests__/file.js";
 
-      await fs.outputFile(
-        path.join(cwd, newFilePath),
-        "expect(answer).toBe(42);"
-      );
+      await outputFile(path.join(cwd, newFilePath), "expect(answer).toBe(42);");
 
       await add(newFilePath, cwd);
       await commit("new test file", cwd);
@@ -697,18 +826,21 @@ describe("git", () => {
           private: true,
           workspaces: ["packages/*"],
         }),
+        "package-lock.json": "",
         "packages/pkg-a/package.json": JSON.stringify({
           name: "pkg-a",
         }),
       });
 
-      await spawn("git", ["checkout", "-b", "new-branch"], { cwd });
+      await exec("git", ["checkout", "-b", "new-branch"], {
+        nodeOptions: { cwd },
+      });
 
       const newFilePath = "packages/pkg-a/src/index.js";
 
-      await fs.outputFile(
+      await outputFile(
         path.join(cwd, newFilePath),
-        "export const answer = 42;"
+        "export const answer = 42;",
       );
 
       await add(newFilePath, cwd);
@@ -724,6 +856,110 @@ describe("git", () => {
         "pkg-a",
       ]);
     });
+
+    it("should return package as changed when a file in a directory starting with two dots has been changed", async () => {
+      const cwd = await gitdir({
+        "package.json": JSON.stringify({
+          private: true,
+          workspaces: ["packages/*"],
+        }),
+        "package-lock.json": "",
+        "packages/pkg-a/package.json": JSON.stringify({
+          name: "pkg-a",
+        }),
+      });
+
+      await exec("git", ["checkout", "-b", "new-branch"], {
+        nodeOptions: { cwd },
+      });
+
+      const newFilePath = "packages/pkg-a/..config/settings.json";
+
+      await outputFile(path.join(cwd, newFilePath), "{}");
+
+      await add(newFilePath, cwd);
+      await commit("new config file", cwd);
+
+      const changedPackages = await getChangedPackagesSinceRef({
+        cwd,
+        ref: "main",
+        changedFilePatterns: ["..config/**"],
+      });
+
+      expect(changedPackages.map((pkg) => pkg.packageJson.name)).toEqual([
+        "pkg-a",
+      ]);
+    });
+
+    it("should return package as changed when a file starting with two dots has been changed", async () => {
+      const cwd = await gitdir({
+        "package.json": JSON.stringify({
+          private: true,
+          workspaces: ["packages/*"],
+        }),
+        "package-lock.json": "",
+        "packages/pkg-a/package.json": JSON.stringify({
+          name: "pkg-a",
+        }),
+      });
+
+      await exec("git", ["checkout", "-b", "new-branch"], {
+        nodeOptions: { cwd },
+      });
+
+      const newFilePath = "packages/pkg-a/..env";
+
+      await outputFile(path.join(cwd, newFilePath), "ANSWER=42");
+
+      await add(newFilePath, cwd);
+      await commit("new env file", cwd);
+
+      const changedPackages = await getChangedPackagesSinceRef({
+        cwd,
+        ref: "main",
+        changedFilePatterns: ["..env"],
+      });
+
+      expect(changedPackages.map((pkg) => pkg.packageJson.name)).toEqual([
+        "pkg-a",
+      ]);
+    });
+
+    it("should not return the enclosing package for a file in a directory starting with two dots inside a nested package", async () => {
+      const cwd = await gitdir({
+        "package.json": JSON.stringify({
+          private: true,
+          workspaces: ["packages/*", "packages/*/examples/*"],
+        }),
+        "package-lock.json": "",
+        "packages/pkg-a/package.json": JSON.stringify({
+          name: "pkg-a",
+        }),
+        "packages/pkg-a/examples/example-a/package.json": JSON.stringify({
+          name: "example-a",
+        }),
+      });
+
+      await exec("git", ["checkout", "-b", "new-branch"], {
+        nodeOptions: { cwd },
+      });
+
+      const newFilePath =
+        "packages/pkg-a/examples/example-a/..config/settings.json";
+
+      await outputFile(path.join(cwd, newFilePath), "{}");
+
+      await add(newFilePath, cwd);
+      await commit("new config file in the example", cwd);
+
+      const changedPackages = await getChangedPackagesSinceRef({
+        cwd,
+        ref: "main",
+        changedFilePatterns: ["examples/example-a/..config/**"],
+      });
+
+      expect(changedPackages.map((pkg) => pkg.packageJson.name)).toEqual([]);
+    });
   });
 
   describe("getChangedChangesetFilesSinceRef", () => {
@@ -733,6 +969,7 @@ describe("git", () => {
           private: true,
           workspaces: ["packages/*"],
         }),
+        "package-lock.json": "",
         "packages/pkg-a/package.json": JSON.stringify({
           name: "pkg-a",
         }),
@@ -752,6 +989,7 @@ describe("git", () => {
           private: true,
           workspaces: ["packages/*"],
         }),
+        "package-lock.json": "",
         "packages/pkg-a/package.json": JSON.stringify({
           name: "pkg-a",
         }),
@@ -768,7 +1006,7 @@ describe("git", () => {
           ],
           summary: "Awesome summary",
         },
-        cwd
+        cwd,
       );
       await add(".changeset", cwd);
 
@@ -784,13 +1022,16 @@ describe("git", () => {
           private: true,
           workspaces: ["packages/*"],
         }),
+        "package-lock.json": "",
         "packages/pkg-a/package.json": JSON.stringify({
           name: "pkg-a",
         }),
         ".changeset/config.json": JSON.stringify({}),
       });
 
-      await spawn("git", ["checkout", "-b", "some-branch"], { cwd });
+      await exec("git", ["checkout", "-b", "some-branch"], {
+        nodeOptions: { cwd },
+      });
 
       const changesetId = await writeChangeset(
         {
@@ -802,7 +1043,7 @@ describe("git", () => {
           ],
           summary: "Awesome summary",
         },
-        cwd
+        cwd,
       );
       await add(".changeset", cwd);
 
@@ -819,14 +1060,15 @@ describe("git", () => {
           private: true,
           workspaces: ["packages/*"],
         }),
+        "package-lock.json": "",
         "packages/pkg-a/package.json": JSON.stringify({
           name: "pkg-a",
         }),
         ".changeset/config.json": JSON.stringify({}),
       });
 
-      await spawn("git", ["config", "diff.relative", "true"], {
-        cwd,
+      await exec("git", ["config", "diff.relative", "true"], {
+        nodeOptions: { cwd },
       });
 
       const changesetId = await writeChangeset(
@@ -839,7 +1081,7 @@ describe("git", () => {
           ],
           summary: "Awesome summary",
         },
-        cwd
+        cwd,
       );
       await add(".changeset", cwd);
 

@@ -1,144 +1,213 @@
-import fs from "fs-extra";
-import path from "path";
-import * as git from "@changesets/git";
-import { warn } from "@changesets/logger";
-import { silenceLogsInBlock, testdir } from "@changesets/test-utils";
-import writeChangeset from "@changesets/write";
-import { Config, Changeset } from "@changesets/types";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { stripVTControlCharacters } from "node:util";
 import { defaultConfig } from "@changesets/config";
+import { ExitError } from "@changesets/errors";
+import * as git from "@changesets/git";
+import { silenceLogsInBlock, testdir } from "@changesets/test-utils";
+import type { Changeset, Config } from "@changesets/types";
+import { writeChangeset } from "@changesets/write";
+import { log } from "@clack/prompts";
 import { getPackages } from "@manypkg/get-packages";
-import pre from "../pre";
-import version from "./index";
-import humanId from "human-id";
+import { humanId } from "human-id";
+import { beforeEach, describe, expect, it, type Mock, vi } from "vitest";
+import { pre } from "../pre/index.ts";
+import { version } from "./index.ts";
 
-function mockGlobalDate<
-  Args extends any[],
-  Return extends Promise<void> | void
->(
-  testFn: (...args: Args) => Return,
-  fixedDate: string = "2021-12-13T00:07:30.879Z"
-) {
-  return async (...args: Args) => {
-    const originalDate = Date;
-    const MockedDate = class MockedDate extends Date {
-      constructor() {
-        super(fixedDate);
-      }
+vi.mock("@clack/prompts");
+const mockedLogger = vi.mocked(log);
 
-      static now() {
-        return new MockedDate().getTime();
-      }
-    } as typeof Date;
-
-    // eslint-disable-next-line no-global-assign
-    Date = MockedDate;
-
-    try {
-      await testFn(...args);
-    } finally {
-      // eslint-disable-next-line no-global-assign
-      Date = originalDate;
-    }
-  };
-}
-
-let changelogPath = path.resolve(__dirname, "../../changelog");
-let commitPath = path.resolve(__dirname, "../../commit");
-let modifiedDefaultConfig: Config = {
+const modifiedDefaultConfig: Config = {
   ...defaultConfig,
-  changelog: [changelogPath, null],
+  changelog: ["@changesets/cli/changelog", null],
 };
 
-let defaultOptions = {
-  snapshot: undefined,
-};
+vi.mock("human-id");
 
-// avoid polluting test logs with error message in console
-// This is from bolt's error log
-const consoleError = console.error;
-
-jest.mock("../../utils/cli-utilities");
-jest.mock("@changesets/git");
-jest.mock("human-id");
-jest.mock("@changesets/logger");
-
-// @ts-ignore
-git.add.mockImplementation(() => Promise.resolve(true));
-// @ts-ignore
-git.commit.mockImplementation(() => Promise.resolve(true));
-// @ts-ignore
-git.getCommitsThatAddFiles.mockImplementation((changesetIds) =>
-  Promise.resolve(changesetIds.map(() => "g1th4sh"))
+vi.mock("@changesets/git");
+const mockedGit = vi.mocked(git);
+mockedGit.add.mockImplementation(async () => true);
+mockedGit.commit.mockImplementation(async () => true);
+mockedGit.getCommitsThatAddFiles.mockImplementation(async (changesetIds) =>
+  changesetIds.map(() => "g1th4sh"),
 );
-// @ts-ignore
-git.getCurrentCommitId.mockImplementation(() => Promise.resolve("abcdef"));
-
-// @ts-ignore
-git.tag.mockImplementation(() => Promise.resolve(true));
+mockedGit.getCurrentCommitId.mockImplementation(
+  async () => "abcdefghijklmnopqrstuvwxyz",
+);
+mockedGit.tag.mockImplementation(async () => true);
 
 const writeChangesets = (changesets: Changeset[], cwd: string) => {
   return Promise.all(
-    changesets.map((changeset) => writeChangeset(changeset, cwd))
+    changesets.map((changeset) => writeChangeset(changeset, cwd)),
   );
 };
 
-const getFile = (pkgName: string, fileName: string, calls: any) => {
-  let castCalls: [string, string][] = calls;
-  const foundCall = castCalls.find((call) =>
-    call[0].endsWith(`${pkgName}${path.sep}${fileName}`)
-  );
-  if (!foundCall)
-    throw new Error(`could not find writing of ${fileName} for: ${pkgName}`);
-
-  // return written content
-  return foundCall[1];
+const getFilePath = async (pkgName: string, fileName: string, cwd: string) => {
+  const packages = await getPackages(cwd);
+  const pkg = packages.packages.find((pkg) => pkg.packageJson.name === pkgName);
+  expect(pkg).toBeDefined();
+  return path.join(pkg!.dir, fileName);
 };
 
-const getPkgJSON = (pkgName: string, calls: any) => {
-  return JSON.parse(getFile(pkgName, "package.json", calls));
+const getFile = async (pkgName: string, fileName: string, cwd: string) => {
+  return fs.readFile(await getFilePath(pkgName, fileName, cwd), "utf8");
 };
 
-const getChangelog = (pkgName: string, calls: any) => {
-  return getFile(pkgName, "CHANGELOG.md", calls);
+const getPkgJSON = async (pkgName: string, cwd: string) => {
+  return JSON.parse(await getFile(pkgName, "package.json", cwd));
+};
+
+const getChangelog = async (pkgName: string, cwd: string) => {
+  return getFile(pkgName, "CHANGELOG.md", cwd);
 };
 
 beforeEach(() => {
   let i = 0;
-  (humanId as jest.Mock<string, []>).mockImplementation(() => {
+  (humanId as Mock<() => string>).mockImplementation(() => {
     return `some-id-${i++}`;
   });
 
-  console.error = jest.fn();
+  console.error = vi.fn();
+
+  vi.setSystemTime(vi.getRealSystemTime());
 });
 
-afterEach(() => {
-  console.error = consoleError;
-});
+silenceLogsInBlock();
 
 describe("running version in a simple project", () => {
-  silenceLogsInBlock();
-
-  describe("when there are no changeset commits", () => {
-    it("should warn if no changeset commits exist", async () => {
+  describe("missing changesets", () => {
+    it("should warn and exit with code 1 by default", async () => {
       const cwd = await testdir({
         "package.json": JSON.stringify({
           private: true,
           workspaces: ["packages/*"],
         }),
+        "package-lock.json": "",
         "packages/pkg-a/package.json": JSON.stringify({
           name: "pkg-a",
           version: "1.0.0",
         }),
-        ".changeset/config.json": JSON.stringify({}),
+        ".changeset/config.json": JSON.stringify(modifiedDefaultConfig),
       });
-      await version(cwd, defaultOptions, modifiedDefaultConfig);
-      // @ts-ignore
-      const loggerWarnCalls = warn.mock.calls;
-      expect(loggerWarnCalls.length).toEqual(1);
-      expect(loggerWarnCalls[0][0]).toEqual(
-        "No unreleased changesets found, exiting."
+      await expect(version({ cwd })).rejects.toThrow(ExitError);
+      expect(mockedLogger.warn).toHaveBeenCalledExactlyOnceWith(
+        "No unreleased changesets found.",
       );
     });
+
+    it("should warn and exit with code 0 if --allow-no-changes is passed", async () => {
+      const cwd = await testdir({
+        "package.json": JSON.stringify({
+          private: true,
+          workspaces: ["packages/*"],
+        }),
+        "package-lock.json": "",
+        "packages/pkg-a/package.json": JSON.stringify({
+          name: "pkg-a",
+          version: "1.0.0",
+        }),
+        ".changeset/config.json": JSON.stringify(modifiedDefaultConfig),
+      });
+
+      await expect(
+        version({ cwd, allowNoChanges: true }),
+      ).resolves.toBeUndefined();
+      expect(mockedLogger.warn).toHaveBeenCalledExactlyOnceWith(
+        "No unreleased changesets found.",
+      );
+    });
+  });
+
+  it("should validate package name passed in from --ignore flag", async () => {
+    const cwd = await testdir({
+      "package.json": JSON.stringify({
+        private: true,
+        workspaces: ["packages/*"],
+      }),
+      "package-lock.json": "",
+      "packages/pkg-a/package.json": JSON.stringify({
+        name: "pkg-a",
+        version: "1.0.0",
+      }),
+      ".changeset/config.json": JSON.stringify(modifiedDefaultConfig),
+    });
+
+    await expect(version({ cwd, ignore: ["pkg-c"] })).rejects.toThrow(
+      ExitError,
+    );
+
+    expect(mockedLogger.error).toHaveBeenCalledOnce();
+    const arg = mockedLogger.error.mock.calls[0][0];
+    expect(stripVTControlCharacters(arg)).toEqual(
+      `The package pkg-c is passed to the \`--ignore\` option but it is not found in the project. You may have misspelled the package name.`,
+    );
+  });
+
+  it("should throw if dependents of ignored packages are not explicitly listed in the ignore array", async () => {
+    const cwd = await testdir({
+      "package.json": JSON.stringify({
+        private: true,
+        workspaces: ["packages/*"],
+      }),
+      "package-lock.json": "",
+      "packages/pkg-a/package.json": JSON.stringify({
+        name: "pkg-a",
+        version: "1.0.0",
+        dependencies: {
+          "pkg-b": "1.0.0",
+        },
+      }),
+      "packages/pkg-b/package.json": JSON.stringify({
+        name: "pkg-b",
+        version: "1.0.0",
+      }),
+      ".changeset/config.json": JSON.stringify(modifiedDefaultConfig),
+    });
+
+    await expect(version({ cwd, ignore: ["pkg-b"] })).rejects.toThrow(
+      ExitError,
+    );
+
+    expect(mockedLogger.error).toHaveBeenCalledOnce();
+    const arg = mockedLogger.error.mock.calls[0][0];
+    expect(stripVTControlCharacters(arg)).toEqual(
+      `The package pkg-a depends on the skipped package pkg-b (either by \`ignore\` option or by \`privatePackages.version\`), but pkg-a is not being skipped. Please pass pkg-a to the --ignore flag.`,
+    );
+  });
+
+  it("should throw if `--ignore` flag is used while ignore array is also defined in the config file", async () => {
+    const cwd = await testdir({
+      "package.json": JSON.stringify({
+        private: true,
+        workspaces: ["packages/*"],
+      }),
+      "package-lock.json": "",
+      "packages/pkg-a/package.json": JSON.stringify({
+        name: "pkg-a",
+        version: "1.0.0",
+        dependencies: {
+          "pkg-b": "1.0.0",
+        },
+      }),
+      "packages/pkg-b/package.json": JSON.stringify({
+        name: "pkg-b",
+        version: "1.0.0",
+      }),
+      ".changeset/config.json": JSON.stringify({
+        ...modifiedDefaultConfig,
+        ignore: ["pkg-a"],
+      }),
+    });
+
+    await expect(version({ cwd, ignore: ["pkg-b"] })).rejects.toThrow(
+      ExitError,
+    );
+
+    expect(mockedLogger.error).toHaveBeenCalledOnce();
+    const arg = mockedLogger.error.mock.calls[0][0];
+    expect(stripVTControlCharacters(arg)).toEqual(
+      `It looks like you are trying to use the \`--ignore\` option while ignore is defined in the config file. This is currently not allowed, you can only use one of them at a time.`,
+    );
   });
 
   describe("when there is a changeset commit", () => {
@@ -148,6 +217,7 @@ describe("running version in a simple project", () => {
           private: true,
           workspaces: ["packages/*"],
         }),
+        "package-lock.json": "",
         "packages/pkg-a/package.json": JSON.stringify({
           name: "pkg-a",
           version: "1.0.0",
@@ -159,6 +229,7 @@ describe("running version in a simple project", () => {
           name: "pkg-b",
           version: "1.0.0",
         }),
+        ".changeset/config.json": JSON.stringify(modifiedDefaultConfig),
       });
       await writeChangesets(
         [
@@ -170,27 +241,28 @@ describe("running version in a simple project", () => {
             ],
           },
         ],
-        cwd
+        cwd,
       );
-      const spy = jest.spyOn(fs, "writeFile");
 
-      await version(cwd, defaultOptions, modifiedDefaultConfig);
+      await version({ cwd });
 
-      expect(getPkgJSON("pkg-a", spy.mock.calls)).toEqual(
-        expect.objectContaining({ name: "pkg-a", version: "1.1.0" })
+      expect(await getPkgJSON("pkg-a", cwd)).toEqual(
+        expect.objectContaining({ name: "pkg-a", version: "1.1.0" }),
       );
-      expect(getPkgJSON("pkg-b", spy.mock.calls)).toEqual(
-        expect.objectContaining({ name: "pkg-b", version: "1.0.1" })
+      expect(await getPkgJSON("pkg-b", cwd)).toEqual(
+        expect.objectContaining({ name: "pkg-b", version: "1.0.1" }),
       );
     });
   });
 
-  it("should not touch package.json of an ignored package when it is not a dependent of any releasedPackages ", async () => {
+  it("should not touch package.json of an ignored package when it is not a dependent of any releasedPackages", async () => {
     const cwd = await testdir({
       "package.json": JSON.stringify({
         private: true,
+        name: "root-pkg",
         workspaces: ["packages/*"],
       }),
+      "package-lock.json": "",
       "packages/pkg-a/package.json": JSON.stringify({
         name: "pkg-a",
         version: "1.0.0",
@@ -201,6 +273,10 @@ describe("running version in a simple project", () => {
       "packages/pkg-b/package.json": JSON.stringify({
         name: "pkg-b",
         version: "1.0.0",
+      }),
+      ".changeset/config.json": JSON.stringify({
+        ...modifiedDefaultConfig,
+        ignore: ["pkg-a"],
       }),
     });
     await writeChangesets(
@@ -210,28 +286,29 @@ describe("running version in a simple project", () => {
           releases: [{ name: "pkg-a", type: "minor" }],
         },
       ],
-      cwd
+      cwd,
     );
-    const spy = jest.spyOn(fs, "writeFile");
 
-    await version(cwd, defaultOptions, {
-      ...modifiedDefaultConfig,
-      ignore: ["pkg-a"],
+    await version({ cwd });
+
+    // no change
+    expect(await getPkgJSON("pkg-a", cwd)).toEqual({
+      name: "pkg-a",
+      version: "1.0.0",
+      dependencies: {
+        "pkg-b": "1.0.0",
+      },
     });
-
-    const bumpedPackageA = !!spy.mock.calls.find((call: string[]) =>
-      call[0].endsWith(`pkg-a${path.sep}package.json`)
-    );
-
-    expect(bumpedPackageA).toBe(false);
   });
 
   it("should not bump ignored packages", async () => {
     const cwd = await testdir({
       "package.json": JSON.stringify({
         private: true,
+        name: "root-pkg",
         workspaces: ["packages/*"],
       }),
+      "package-lock.json": "",
       "packages/pkg-a/package.json": JSON.stringify({
         name: "pkg-a",
         version: "1.0.0",
@@ -242,6 +319,10 @@ describe("running version in a simple project", () => {
       "packages/pkg-b/package.json": JSON.stringify({
         name: "pkg-b",
         version: "1.0.0",
+      }),
+      ".changeset/config.json": JSON.stringify({
+        ...modifiedDefaultConfig,
+        ignore: ["pkg-a"],
       }),
     });
     await writeChangesets(
@@ -255,13 +336,10 @@ describe("running version in a simple project", () => {
           releases: [{ name: "pkg-b", type: "patch" }],
         },
       ],
-      cwd
+      cwd,
     );
 
-    await version(cwd, defaultOptions, {
-      ...modifiedDefaultConfig,
-      ignore: ["pkg-a"],
-    });
+    await version({ cwd });
 
     expect((await getPackages(cwd)).packages.map((x) => x.packageJson))
       .toMatchInlineSnapshot(`
@@ -285,12 +363,15 @@ describe("running version in a simple project", () => {
     const cwd = await testdir({
       "package.json": JSON.stringify({
         private: true,
+        name: "root-pkg",
         workspaces: ["packages/*"],
       }),
+      "package-lock.json": "",
       "packages/pkg-a/package.json": JSON.stringify({
         name: "pkg-a",
         version: "1.0.0",
       }),
+      ".changeset/config.json": JSON.stringify(modifiedDefaultConfig),
     });
     await writeChangesets(
       [
@@ -299,11 +380,11 @@ describe("running version in a simple project", () => {
           releases: [{ name: "pkg-a", type: "minor" }],
         },
       ],
-      cwd
+      cwd,
     );
-    const spy = jest.spyOn(git, "commit");
+    const spy = vi.spyOn(git, "commit");
 
-    await version(cwd, defaultOptions, modifiedDefaultConfig);
+    await version({ cwd });
 
     expect(spy).not.toHaveBeenCalled();
   });
@@ -312,8 +393,10 @@ describe("running version in a simple project", () => {
     const cwd = await testdir({
       "package.json": JSON.stringify({
         private: true,
+        name: "root-pkg",
         workspaces: ["packages/*"],
       }),
+      "package-lock.json": "",
       "packages/pkg-a/package.json": JSON.stringify({
         name: "pkg-a",
         version: "1.0.0",
@@ -325,7 +408,12 @@ describe("running version in a simple project", () => {
         name: "pkg-b",
         version: "1.0.0",
       }),
+      ".changeset/config.json": JSON.stringify({
+        ...modifiedDefaultConfig,
+        commit: ["@changesets/cli/commit", null],
+      }),
     });
+
     const ids = await writeChangesets(
       [
         {
@@ -336,40 +424,37 @@ describe("running version in a simple project", () => {
           ],
         },
       ],
-      cwd
+      cwd,
     );
-    const spy = jest.spyOn(git, "add");
+    const spy = vi.spyOn(git, "add");
 
     expect(spy).not.toHaveBeenCalled();
 
-    await version(cwd, defaultOptions, {
-      ...modifiedDefaultConfig,
-      commit: [commitPath, null],
-    });
+    await version({ cwd });
 
     expect(spy).toHaveBeenCalled();
 
     expect(spy).toHaveBeenCalledWith(
       path.join("packages", "pkg-a", "package.json"),
-      cwd
+      cwd,
     );
     expect(spy).toHaveBeenCalledWith(
       path.join("packages", "pkg-a", "CHANGELOG.md"),
-      cwd
+      cwd,
     );
 
     expect(spy).toHaveBeenCalledWith(
       path.join("packages", "pkg-b", "package.json"),
-      cwd
+      cwd,
     );
     expect(spy).toHaveBeenCalledWith(
       path.join("packages", "pkg-b", "CHANGELOG.md"),
-      cwd
+      cwd,
     );
 
     expect(spy).toHaveBeenCalledWith(
       path.join(".changeset", `${ids[0]}.md`),
-      cwd
+      cwd,
     );
   });
 
@@ -377,8 +462,10 @@ describe("running version in a simple project", () => {
     const cwd = await testdir({
       "package.json": JSON.stringify({
         private: true,
+        name: "root-pkg",
         workspaces: ["packages/*"],
       }),
+      "package-lock.json": "",
       "packages/pkg-a/package.json": JSON.stringify({
         name: "pkg-a",
         version: "1.0.0",
@@ -390,7 +477,12 @@ describe("running version in a simple project", () => {
         name: "pkg-b",
         version: "1.0.0",
       }),
+      ".changeset/config.json": JSON.stringify({
+        ...modifiedDefaultConfig,
+        commit: ["@changesets/cli/commit", null],
+      }),
     });
+
     await writeChangesets(
       [
         {
@@ -401,16 +493,13 @@ describe("running version in a simple project", () => {
           ],
         },
       ],
-      cwd
+      cwd,
     );
-    const spy = jest.spyOn(git, "commit");
+    const spy = vi.spyOn(git, "commit");
 
     expect(spy).not.toHaveBeenCalled();
 
-    await version(cwd, defaultOptions, {
-      ...modifiedDefaultConfig,
-      commit: [commitPath, null],
-    });
+    await version({ cwd });
 
     expect(spy).toHaveBeenCalled();
     expect(spy.mock.calls[0][0]).toMatchInlineSnapshot(`
@@ -427,8 +516,10 @@ describe("running version in a simple project", () => {
     const cwd = await testdir({
       "package.json": JSON.stringify({
         private: true,
+        name: "root-pkg",
         workspaces: ["packages/*"],
       }),
+      "package-lock.json": "",
       "packages/pkg-a/package.json": JSON.stringify({
         name: "pkg-a",
         version: "1.0.0",
@@ -440,6 +531,7 @@ describe("running version in a simple project", () => {
         name: "pkg-b",
         version: "1.0.0",
       }),
+      ".changeset/config.json": JSON.stringify(modifiedDefaultConfig),
       ".changeset/changesets-are-beautiful.md": `---
 "pkg-a": minor
 ---
@@ -454,9 +546,9 @@ Awesome feature, hidden behind a feature flag
 `,
     });
 
-    await version(cwd, defaultOptions, modifiedDefaultConfig);
+    await version({ cwd });
 
-    let packages = await getPackages(cwd);
+    const packages = await getPackages(cwd);
     expect(packages.packages.map((x) => x.packageJson)).toEqual([
       {
         name: "pkg-a",
@@ -482,6 +574,7 @@ Awesome feature, hidden behind a feature flag
         private: true,
         workspaces: ["examples/*", "packages/*"],
       }),
+      "package-lock.json": "",
       "packages/pkg-a/package.json": JSON.stringify({
         name: "pkg-a",
         version: "1.0.0",
@@ -493,6 +586,7 @@ Awesome feature, hidden behind a feature flag
           "pkg-a": "latest",
         },
       }),
+      ".changeset/config.json": JSON.stringify(modifiedDefaultConfig),
     });
 
     await writeChangeset(
@@ -500,10 +594,10 @@ Awesome feature, hidden behind a feature flag
         releases: [{ name: "pkg-a", type: "major" }],
         summary: "a very useful summary for the change",
       },
-      cwd
+      cwd,
     );
 
-    await version(cwd, defaultOptions, modifiedDefaultConfig);
+    await version({ cwd });
 
     expect((await getPackages(cwd)).packages.map((x) => x.packageJson))
       .toMatchInlineSnapshot(`
@@ -524,17 +618,18 @@ Awesome feature, hidden behind a feature flag
   });
 
   it("should ignore special string replacement patterns in appended changesets", async () => {
-    const spy = jest.spyOn(fs, "writeFile");
-
     const cwd = await testdir({
       "package.json": JSON.stringify({
         private: true,
+        name: "root-pkg",
         workspaces: ["packages/*"],
       }),
+      "yarn.lock": "",
       "packages/pkg-a/package.json": JSON.stringify({
         name: "pkg-a",
         version: "1.0.0",
       }),
+      ".changeset/config.json": JSON.stringify(modifiedDefaultConfig),
       "packages/pkg-a/CHANGELOG.md": `# pkg-a
 
       ## 1.0.0
@@ -550,12 +645,12 @@ Awesome feature, hidden behind a feature flag
         releases: [{ name: "pkg-a", type: "major" }],
         summary: "a summary with special replacement patterns `react$` $'",
       },
-      cwd
+      cwd,
     );
 
-    await version(cwd, defaultOptions, modifiedDefaultConfig);
+    await version({ cwd });
 
-    expect(getChangelog("pkg-a", spy.mock.calls)).toMatchInlineSnapshot(`
+    expect(await getChangelog("pkg-a", cwd)).toMatchInlineSnapshot(`
       "# pkg-a
 
       ## 2.0.0
@@ -569,7 +664,7 @@ Awesome feature, hidden behind a feature flag
             ### Major Changes
 
             - a very useful summary for the change
-      "
+            "
     `);
   });
 
@@ -580,6 +675,7 @@ Awesome feature, hidden behind a feature flag
           private: true,
           workspaces: ["packages/*"],
         }),
+        "package-lock.json": "",
         "packages/pkg-a/package.json": JSON.stringify({
           name: "pkg-a",
           version: "1.0.0",
@@ -591,6 +687,7 @@ Awesome feature, hidden behind a feature flag
           name: "pkg-b",
           version: "1.0.0",
         }),
+        ".changeset/config.json": JSON.stringify(modifiedDefaultConfig),
       });
       await writeChangesets(
         [
@@ -606,17 +703,16 @@ Awesome feature, hidden behind a feature flag
             ],
           },
         ],
-        cwd
+        cwd,
       );
-      const spy = jest.spyOn(fs, "writeFile");
 
-      await version(cwd, defaultOptions, modifiedDefaultConfig);
+      await version({ cwd });
 
-      expect(getPkgJSON("pkg-a", spy.mock.calls)).toEqual(
-        expect.objectContaining({ name: "pkg-a", version: "1.1.0" })
+      expect(await getPkgJSON("pkg-a", cwd)).toEqual(
+        expect.objectContaining({ name: "pkg-a", version: "1.1.0" }),
       );
-      expect(getPkgJSON("pkg-b", spy.mock.calls)).toEqual(
-        expect.objectContaining({ name: "pkg-b", version: "1.0.1" })
+      expect(await getPkgJSON("pkg-b", cwd)).toEqual(
+        expect.objectContaining({ name: "pkg-b", version: "1.0.1" }),
       );
     });
 
@@ -626,6 +722,7 @@ Awesome feature, hidden behind a feature flag
           private: true,
           workspaces: ["packages/*"],
         }),
+        "package-lock.json": "",
         "packages/pkg-a/package.json": JSON.stringify({
           name: "pkg-a",
           version: "1.0.0",
@@ -637,6 +734,7 @@ Awesome feature, hidden behind a feature flag
           name: "pkg-b",
           version: "1.0.0",
         }),
+        ".changeset/config.json": JSON.stringify(modifiedDefaultConfig),
       });
       await writeChangesets(
         [
@@ -652,24 +750,23 @@ Awesome feature, hidden behind a feature flag
             ],
           },
         ],
-        cwd
+        cwd,
       );
-      const spy = jest.spyOn(fs, "writeFile");
-      await version(cwd, defaultOptions, modifiedDefaultConfig);
+      await version({ cwd });
 
       // first call should be minor bump
-      expect(getPkgJSON("pkg-a", spy.mock.calls)).toEqual(
+      expect(await getPkgJSON("pkg-a", cwd)).toEqual(
         expect.objectContaining({
           name: "pkg-a",
           version: "1.1.0",
-        })
+        }),
       );
       // second should be a patch
-      expect(getPkgJSON("pkg-b", spy.mock.calls)).toEqual(
+      expect(await getPkgJSON("pkg-b", cwd)).toEqual(
         expect.objectContaining({
           name: "pkg-b",
           version: "1.0.1",
-        })
+        }),
       );
     });
     it("should delete the changeset files", async () => {
@@ -678,6 +775,7 @@ Awesome feature, hidden behind a feature flag
           private: true,
           workspaces: ["packages/*"],
         }),
+        "package-lock.json": "",
         "packages/pkg-a/package.json": JSON.stringify({
           name: "pkg-a",
           version: "1.0.0",
@@ -689,7 +787,7 @@ Awesome feature, hidden behind a feature flag
           name: "pkg-b",
           version: "1.0.0",
         }),
-        ".changeset/config.json": JSON.stringify({}),
+        ".changeset/config.json": JSON.stringify(modifiedDefaultConfig),
       });
 
       await writeChangesets(
@@ -706,15 +804,15 @@ Awesome feature, hidden behind a feature flag
             ],
           },
         ],
-        cwd
+        cwd,
       );
       expect((await fs.readdir(path.resolve(cwd, ".changeset"))).length).toBe(
-        3
+        3,
       );
 
-      await version(cwd, defaultOptions, modifiedDefaultConfig);
+      await version({ cwd });
       expect((await fs.readdir(path.resolve(cwd, ".changeset"))).length).toBe(
-        1
+        1,
       );
     });
   });
@@ -725,8 +823,10 @@ describe("fixed", () => {
     const cwd = await testdir({
       "package.json": JSON.stringify({
         private: true,
+        name: "root-pkg",
         workspaces: ["packages/*"],
       }),
+      "package-lock.json": "",
       "packages/pkg-a/package.json": JSON.stringify({
         name: "pkg-a",
         version: "1.0.0",
@@ -737,6 +837,10 @@ describe("fixed", () => {
       "packages/pkg-b/package.json": JSON.stringify({
         name: "pkg-b",
         version: "1.0.0",
+      }),
+      ".changeset/config.json": JSON.stringify({
+        ...modifiedDefaultConfig,
+        fixed: [["pkg-a", "pkg-b"]],
       }),
     });
     await writeChangesets(
@@ -746,20 +850,57 @@ describe("fixed", () => {
           releases: [{ name: "pkg-a", type: "minor" }],
         },
       ],
-      cwd
+      cwd,
     );
-    const spy = jest.spyOn(fs, "writeFile");
 
-    await version(cwd, defaultOptions, {
-      ...modifiedDefaultConfig,
-      fixed: [["pkg-a", "pkg-b"]],
+    await version({ cwd });
+
+    expect(await getPkgJSON("pkg-a", cwd)).toEqual(
+      expect.objectContaining({ name: "pkg-a", version: "1.1.0" }),
+    );
+    expect(await getPkgJSON("pkg-b", cwd)).toEqual(
+      expect.objectContaining({ name: "pkg-b", version: "1.1.0" }),
+    );
+  });
+
+  it("should expand globs in fixed groups", async () => {
+    const cwd = await testdir({
+      "package.json": JSON.stringify({
+        private: true,
+        name: "root-pkg",
+        workspaces: ["packages/*"],
+      }),
+      "package-lock.json": "",
+      "packages/pkg-a/package.json": JSON.stringify({
+        name: "pkg-a",
+        version: "1.0.0",
+      }),
+      "packages/pkg-b/package.json": JSON.stringify({
+        name: "pkg-b",
+        version: "1.0.0",
+      }),
+      ".changeset/config.json": JSON.stringify({
+        ...modifiedDefaultConfig,
+        fixed: [["pkg-*"]],
+      }),
     });
-
-    expect(getPkgJSON("pkg-a", spy.mock.calls)).toEqual(
-      expect.objectContaining({ name: "pkg-a", version: "1.1.0" })
+    await writeChangesets(
+      [
+        {
+          summary: "This is a summary",
+          releases: [{ name: "pkg-a", type: "minor" }],
+        },
+      ],
+      cwd,
     );
-    expect(getPkgJSON("pkg-b", spy.mock.calls)).toEqual(
-      expect.objectContaining({ name: "pkg-b", version: "1.1.0" })
+
+    await version({ cwd });
+
+    expect(await getPkgJSON("pkg-a", cwd)).toEqual(
+      expect.objectContaining({ version: "1.1.0" }),
+    );
+    expect(await getPkgJSON("pkg-b", cwd)).toEqual(
+      expect.objectContaining({ version: "1.1.0" }),
     );
   });
 
@@ -767,8 +908,10 @@ describe("fixed", () => {
     const cwd = await testdir({
       "package.json": JSON.stringify({
         private: true,
+        name: "root-pkg",
         workspaces: ["packages/*"],
       }),
+      "package-lock.json": "",
       "packages/pkg-a/package.json": JSON.stringify({
         name: "pkg-a",
         version: "1.0.0",
@@ -780,6 +923,11 @@ describe("fixed", () => {
         name: "pkg-b",
         version: "1.0.0",
       }),
+      ".changeset/config.json": JSON.stringify({
+        ...modifiedDefaultConfig,
+        fixed: [["pkg-a", "pkg-b"]],
+        ignore: ["pkg-a"],
+      }),
     });
     await writeChangesets(
       [
@@ -788,14 +936,10 @@ describe("fixed", () => {
           releases: [{ name: "pkg-b", type: "patch" }],
         },
       ],
-      cwd
+      cwd,
     );
 
-    await version(cwd, defaultOptions, {
-      ...modifiedDefaultConfig,
-      fixed: [["pkg-a", "pkg-b"]],
-      ignore: ["pkg-a"],
-    });
+    await version({ cwd });
 
     expect((await getPackages(cwd)).packages.map((x) => x.packageJson))
       .toMatchInlineSnapshot(`
@@ -819,8 +963,10 @@ describe("fixed", () => {
     const cwd = await testdir({
       "package.json": JSON.stringify({
         private: true,
+        name: "root-pkg",
         workspaces: ["packages/*"],
       }),
+      "package-lock.json": "",
       "packages/pkg-a/package.json": JSON.stringify({
         name: "pkg-a",
         version: "1.0.0",
@@ -832,8 +978,11 @@ describe("fixed", () => {
         name: "pkg-b",
         version: "1.0.0",
       }),
+      ".changeset/config.json": JSON.stringify({
+        ...modifiedDefaultConfig,
+        fixed: [["pkg-a", "pkg-b"]],
+      }),
     });
-    const spy = jest.spyOn(fs, "writeFile");
 
     await writeChangesets(
       [
@@ -842,15 +991,12 @@ describe("fixed", () => {
           releases: [{ name: "pkg-a", type: "minor" }],
         },
       ],
-      cwd
+      cwd,
     );
 
-    await version(cwd, defaultOptions, {
-      ...modifiedDefaultConfig,
-      fixed: [["pkg-a", "pkg-b"]],
-    });
+    await version({ cwd });
 
-    expect(getChangelog("pkg-a", spy.mock.calls)).toMatchInlineSnapshot(`
+    expect(await getChangelog("pkg-a", cwd)).toMatchInlineSnapshot(`
       "# pkg-a
 
       ## 1.1.0
@@ -864,14 +1010,14 @@ describe("fixed", () => {
       - pkg-b@1.1.0
       "
     `);
-    expect(getChangelog("pkg-b", spy.mock.calls)).toMatchInlineSnapshot(`
+    expect(await getChangelog("pkg-b", cwd)).toMatchInlineSnapshot(`
       "# pkg-b
 
       ## 1.1.0
+
+      No changes in this release.
       "
     `);
-
-    spy.mockClear();
 
     await writeChangesets(
       [
@@ -880,15 +1026,12 @@ describe("fixed", () => {
           releases: [{ name: "pkg-a", type: "minor" }],
         },
       ],
-      cwd
+      cwd,
     );
 
-    await version(cwd, defaultOptions, {
-      ...modifiedDefaultConfig,
-      fixed: [["pkg-a", "pkg-b"]],
-    });
+    await version({ cwd });
 
-    expect(getChangelog("pkg-a", spy.mock.calls)).toMatchInlineSnapshot(`
+    expect(await getChangelog("pkg-a", cwd)).toMatchInlineSnapshot(`
       "# pkg-a
 
       ## 1.2.0
@@ -912,12 +1055,16 @@ describe("fixed", () => {
       - pkg-b@1.1.0
       "
     `);
-    expect(getChangelog("pkg-b", spy.mock.calls)).toMatchInlineSnapshot(`
+    expect(await getChangelog("pkg-b", cwd)).toMatchInlineSnapshot(`
       "# pkg-b
 
       ## 1.2.0
 
+      No changes in this release.
+
       ## 1.1.0
+
+      No changes in this release.
       "
     `);
   });
@@ -928,8 +1075,10 @@ describe("linked", () => {
     const cwd = await testdir({
       "package.json": JSON.stringify({
         private: true,
+        name: "root-pkg",
         workspaces: ["packages/*"],
       }),
+      "package-lock.json": "",
       "packages/pkg-a/package.json": JSON.stringify({
         name: "pkg-a",
         version: "1.0.0",
@@ -940,6 +1089,10 @@ describe("linked", () => {
       "packages/pkg-b/package.json": JSON.stringify({
         name: "pkg-b",
         version: "0.1.0",
+      }),
+      ".changeset/config.json": JSON.stringify({
+        ...modifiedDefaultConfig,
+        linked: [["pkg-a", "pkg-b"]],
       }),
     });
     await writeChangesets(
@@ -952,20 +1105,60 @@ describe("linked", () => {
           ],
         },
       ],
-      cwd
+      cwd,
     );
-    const spy = jest.spyOn(fs, "writeFile");
 
-    await version(cwd, defaultOptions, {
-      ...modifiedDefaultConfig,
-      linked: [["pkg-a", "pkg-b"]],
+    await version({ cwd });
+
+    expect(await getPkgJSON("pkg-a", cwd)).toEqual(
+      expect.objectContaining({ name: "pkg-a", version: "1.1.0" }),
+    );
+    expect(await getPkgJSON("pkg-b", cwd)).toEqual(
+      expect.objectContaining({ name: "pkg-b", version: "1.1.0" }),
+    );
+  });
+
+  it("should expand globs in linked groups", async () => {
+    const cwd = await testdir({
+      "package.json": JSON.stringify({
+        private: true,
+        name: "root-pkg",
+        workspaces: ["packages/*"],
+      }),
+      "package-lock.json": "",
+      "packages/pkg-a/package.json": JSON.stringify({
+        name: "pkg-a",
+        version: "1.0.0",
+      }),
+      "packages/pkg-b/package.json": JSON.stringify({
+        name: "pkg-b",
+        version: "0.1.0",
+      }),
+      ".changeset/config.json": JSON.stringify({
+        ...modifiedDefaultConfig,
+        linked: [["pkg-*"]],
+      }),
     });
-
-    expect(getPkgJSON("pkg-a", spy.mock.calls)).toEqual(
-      expect.objectContaining({ name: "pkg-a", version: "1.1.0" })
+    await writeChangesets(
+      [
+        {
+          summary: "This is a summary",
+          releases: [
+            { name: "pkg-a", type: "minor" },
+            { name: "pkg-b", type: "patch" },
+          ],
+        },
+      ],
+      cwd,
     );
-    expect(getPkgJSON("pkg-b", spy.mock.calls)).toEqual(
-      expect.objectContaining({ name: "pkg-b", version: "1.1.0" })
+
+    await version({ cwd });
+
+    expect(await getPkgJSON("pkg-a", cwd)).toEqual(
+      expect.objectContaining({ version: "1.1.0" }),
+    );
+    expect(await getPkgJSON("pkg-b", cwd)).toEqual(
+      expect.objectContaining({ version: "1.1.0" }),
     );
   });
 
@@ -973,8 +1166,10 @@ describe("linked", () => {
     const cwd = await testdir({
       "package.json": JSON.stringify({
         private: true,
+        name: "root-pkg",
         workspaces: ["packages/*"],
       }),
+      "package-lock.json": "",
       "packages/pkg-a/package.json": JSON.stringify({
         name: "pkg-a",
         version: "1.0.0",
@@ -986,6 +1181,10 @@ describe("linked", () => {
         name: "pkg-b",
         version: "0.1.0",
       }),
+      ".changeset/config.json": JSON.stringify({
+        ...modifiedDefaultConfig,
+        linked: [["pkg-a", "pkg-b"]],
+      }),
     });
     await writeChangesets(
       [
@@ -994,17 +1193,13 @@ describe("linked", () => {
           releases: [{ name: "pkg-a", type: "minor" }],
         },
       ],
-      cwd
+      cwd,
     );
-    const spy = jest.spyOn(fs, "writeFile");
 
-    await version(cwd, defaultOptions, {
-      ...modifiedDefaultConfig,
-      linked: [["pkg-1", "pkg-2"]],
-    });
+    await version({ cwd });
 
-    expect(getPkgJSON("pkg-a", spy.mock.calls)).toEqual(
-      expect.objectContaining({ name: "pkg-a", version: "1.1.0" })
+    expect(await getPkgJSON("pkg-a", cwd)).toEqual(
+      expect.objectContaining({ name: "pkg-a", version: "1.1.0" }),
     );
   });
 });
@@ -1014,8 +1209,10 @@ describe("workspace range", () => {
     const cwd = await testdir({
       "package.json": JSON.stringify({
         private: true,
+        name: "root-pkg",
         workspaces: ["packages/*"],
       }),
+      "package-lock.json": "",
       "packages/pkg-a/package.json": JSON.stringify({
         name: "pkg-a",
         version: "1.0.0",
@@ -1027,6 +1224,10 @@ describe("workspace range", () => {
         name: "pkg-b",
         version: "1.0.0",
       }),
+      ".changeset/config.json": JSON.stringify({
+        ...modifiedDefaultConfig,
+        commit: false,
+      }),
     });
 
     await writeChangesets(
@@ -1039,11 +1240,11 @@ describe("workspace range", () => {
           ],
         },
       ],
-      cwd
+      cwd,
     );
-    await version(cwd, defaultOptions, modifiedDefaultConfig);
+    await version({ cwd });
 
-    let packages = await getPackages(cwd);
+    const packages = await getPackages(cwd);
     expect(packages.packages.map((x) => x.packageJson)).toEqual([
       {
         name: "pkg-a",
@@ -1063,8 +1264,10 @@ describe("workspace range", () => {
     const cwd = await testdir({
       "package.json": JSON.stringify({
         private: true,
+        name: "root-pkg",
         workspaces: ["packages/*"],
       }),
+      "package-lock.json": "",
       "packages/pkg-a/package.json": JSON.stringify({
         name: "pkg-a",
         version: "1.0.0",
@@ -1076,6 +1279,7 @@ describe("workspace range", () => {
         name: "pkg-b",
         version: "1.0.0",
       }),
+      ".changeset/config.json": JSON.stringify(modifiedDefaultConfig),
     });
 
     await writeChangeset(
@@ -1083,11 +1287,11 @@ describe("workspace range", () => {
         releases: [{ name: "pkg-b", type: "patch" }],
         summary: "a very useful summary for the change",
       },
-      cwd
+      cwd,
     );
-    await version(cwd, defaultOptions, modifiedDefaultConfig);
+    await version({ cwd });
 
-    let packages = await getPackages(cwd);
+    const packages = await getPackages(cwd);
     expect(packages.packages.map((x) => x.packageJson)).toEqual([
       {
         name: "pkg-a",
@@ -1103,12 +1307,54 @@ describe("workspace range", () => {
     ]);
   });
 
+  it("should update root package.json references to bumped workspace packages", async () => {
+    const cwd = await testdir({
+      "package.json": JSON.stringify({
+        private: true,
+        name: "root-pkg",
+        workspaces: ["packages/*"],
+        devDependencies: {
+          "pkg-b": "workspace:^1.0.0",
+        },
+      }),
+      "package-lock.json": "",
+      "packages/pkg-b/package.json": JSON.stringify({
+        name: "pkg-b",
+        version: "1.0.0",
+      }),
+      ".changeset/config.json": JSON.stringify(modifiedDefaultConfig),
+    });
+
+    await writeChangeset(
+      {
+        releases: [{ name: "pkg-b", type: "minor" }],
+        summary: "a very useful summary for the change",
+      },
+      cwd,
+    );
+    await version({ cwd });
+
+    const rootPackageJson = JSON.parse(
+      await fs.readFile(path.join(cwd, "package.json"), "utf8"),
+    );
+    expect(rootPackageJson).toEqual({
+      private: true,
+      name: "root-pkg",
+      workspaces: ["packages/*"],
+      devDependencies: {
+        "pkg-b": "workspace:^1.1.0",
+      },
+    });
+  });
+
   it("should not bump dependent package when patch bumping a `workspace:^` dependency", async () => {
     const cwd = await testdir({
       "package.json": JSON.stringify({
         private: true,
+        name: "root-pkg",
         workspaces: ["packages/*"],
       }),
+      "package-lock.json": "",
       "packages/pkg-a/package.json": JSON.stringify({
         name: "pkg-a",
         version: "1.0.0",
@@ -1120,6 +1366,7 @@ describe("workspace range", () => {
         name: "pkg-b",
         version: "1.0.0",
       }),
+      ".changeset/config.json": JSON.stringify(modifiedDefaultConfig),
     });
 
     await writeChangeset(
@@ -1127,11 +1374,11 @@ describe("workspace range", () => {
         releases: [{ name: "pkg-b", type: "patch" }],
         summary: "a very useful summary for the change",
       },
-      cwd
+      cwd,
     );
-    await version(cwd, defaultOptions, modifiedDefaultConfig);
+    await version({ cwd });
 
-    let packages = await getPackages(cwd);
+    const packages = await getPackages(cwd);
     expect(packages.packages.map((x) => x.packageJson)).toEqual([
       {
         name: "pkg-a",
@@ -1151,8 +1398,10 @@ describe("workspace range", () => {
     const cwd = await testdir({
       "package.json": JSON.stringify({
         private: true,
+        name: "root-pkg",
         workspaces: ["packages/*"],
       }),
+      "yarn.lock": "",
       "packages/pkg-a/package.json": JSON.stringify({
         name: "pkg-a",
         version: "1.0.0",
@@ -1164,6 +1413,7 @@ describe("workspace range", () => {
         name: "pkg-b",
         version: "1.0.0",
       }),
+      ".changeset/config.json": JSON.stringify(modifiedDefaultConfig),
     });
 
     await writeChangeset(
@@ -1171,11 +1421,11 @@ describe("workspace range", () => {
         releases: [{ name: "pkg-b", type: "minor" }],
         summary: "a very useful summary for the change",
       },
-      cwd
+      cwd,
     );
-    await version(cwd, defaultOptions, modifiedDefaultConfig);
+    await version({ cwd });
 
-    let packages = await getPackages(cwd);
+    const packages = await getPackages(cwd);
     expect(packages.packages.map((x) => x.packageJson)).toEqual([
       {
         name: "pkg-a",
@@ -1195,8 +1445,10 @@ describe("workspace range", () => {
     const cwd = await testdir({
       "package.json": JSON.stringify({
         private: true,
+        name: "root-pkg",
         workspaces: ["packages/*"],
       }),
+      "package-lock.json": "",
       "packages/pkg-a/package.json": JSON.stringify({
         name: "pkg-a",
         version: "1.0.0",
@@ -1206,25 +1458,25 @@ describe("workspace range", () => {
         version: "1.0.0",
         dependencies: { "pkg-a": "workspace:*" },
       }),
+      ".changeset/config.json": JSON.stringify({
+        ...modifiedDefaultConfig,
+        ___experimentalUnsafeOptions_WILL_CHANGE_IN_PATCH: {
+          ...defaultConfig.___experimentalUnsafeOptions_WILL_CHANGE_IN_PATCH,
+          updateInternalDependents: "always",
+        },
+      }),
     });
 
-    const spy = jest.spyOn(fs, "writeFile");
     await writeChangeset(
       {
         summary: "This is a summary",
         releases: [{ name: "pkg-a", type: "minor" }],
       },
-      cwd
+      cwd,
     );
-    await version(cwd, defaultOptions, {
-      ...modifiedDefaultConfig,
-      ___experimentalUnsafeOptions_WILL_CHANGE_IN_PATCH: {
-        ...defaultConfig.___experimentalUnsafeOptions_WILL_CHANGE_IN_PATCH,
-        updateInternalDependents: "always",
-      },
-    });
+    await version({ cwd });
 
-    expect(getChangelog("pkg-a", spy.mock.calls)).toMatchInlineSnapshot(`
+    expect(await getChangelog("pkg-a", cwd)).toMatchInlineSnapshot(`
       "# pkg-a
 
       ## 1.1.0
@@ -1235,7 +1487,7 @@ describe("workspace range", () => {
       "
     `);
 
-    expect(getChangelog("pkg-b", spy.mock.calls)).toMatchInlineSnapshot(`
+    expect(await getChangelog("pkg-b", cwd)).toMatchInlineSnapshot(`
       "# pkg-b
 
       ## 1.0.1
@@ -1248,12 +1500,14 @@ describe("workspace range", () => {
     `);
   });
 
-  it("should bump major bump peer-dependent when workspace:~ dependency gets a minor bump (without onlyUpdatePeerDependentsWhenOutOfRange)", async () => {
+  it("should patch bump peer-dependent when workspace:~ dependency gets a minor bump (without onlyUpdatePeerDependentsWhenOutOfRange)", async () => {
     const cwd = await testdir({
       "package.json": JSON.stringify({
         private: true,
+        name: "root-pkg",
         workspaces: ["packages/*"],
       }),
+      "yarn.lock": "",
       "packages/pkg-a/package.json": JSON.stringify({
         name: "pkg-a",
         version: "1.0.0",
@@ -1261,21 +1515,21 @@ describe("workspace range", () => {
       "packages/pkg-b/package.json": JSON.stringify({
         name: "pkg-b",
         version: "1.0.0",
-        peerDependencies: { "pkg-a": "workspace:^" },
+        peerDependencies: { "pkg-a": "workspace:~" },
       }),
+      ".changeset/config.json": JSON.stringify(modifiedDefaultConfig),
     });
 
-    const spy = jest.spyOn(fs, "writeFile");
     await writeChangeset(
       {
         summary: "This is a summary",
         releases: [{ name: "pkg-a", type: "minor" }],
       },
-      cwd
+      cwd,
     );
-    await version(cwd, defaultOptions, modifiedDefaultConfig);
+    await version({ cwd });
 
-    expect(getChangelog("pkg-a", spy.mock.calls)).toMatchInlineSnapshot(`
+    expect(await getChangelog("pkg-a", cwd)).toMatchInlineSnapshot(`
       "# pkg-a
 
       ## 1.1.0
@@ -1286,10 +1540,10 @@ describe("workspace range", () => {
       "
     `);
 
-    expect(getChangelog("pkg-b", spy.mock.calls)).toMatchInlineSnapshot(`
+    expect(await getChangelog("pkg-b", cwd)).toMatchInlineSnapshot(`
       "# pkg-b
 
-      ## 2.0.0
+      ## 1.0.1
 
       ### Patch Changes
 
@@ -1303,8 +1557,10 @@ describe("workspace range", () => {
     const cwd = await testdir({
       "package.json": JSON.stringify({
         private: true,
+        name: "root-pkg",
         workspaces: ["packages/*"],
       }),
+      "yarn.lock": "",
       "packages/pkg-a/package.json": JSON.stringify({
         name: "pkg-a",
         version: "1.0.0",
@@ -1314,25 +1570,25 @@ describe("workspace range", () => {
         version: "1.0.0",
         peerDependencies: { "pkg-a": "workspace:^" },
       }),
+      ".changeset/config.json": JSON.stringify({
+        ...modifiedDefaultConfig,
+        ___experimentalUnsafeOptions_WILL_CHANGE_IN_PATCH: {
+          ...defaultConfig.___experimentalUnsafeOptions_WILL_CHANGE_IN_PATCH,
+          onlyUpdatePeerDependentsWhenOutOfRange: true,
+        },
+      }),
     });
 
-    const spy = jest.spyOn(fs, "writeFile");
     await writeChangeset(
       {
         summary: "This is a summary",
         releases: [{ name: "pkg-a", type: "minor" }],
       },
-      cwd
+      cwd,
     );
-    await version(cwd, defaultOptions, {
-      ...modifiedDefaultConfig,
-      ___experimentalUnsafeOptions_WILL_CHANGE_IN_PATCH: {
-        ...defaultConfig.___experimentalUnsafeOptions_WILL_CHANGE_IN_PATCH,
-        onlyUpdatePeerDependentsWhenOutOfRange: true,
-      },
-    });
+    await version({ cwd });
 
-    expect(getChangelog("pkg-a", spy.mock.calls)).toMatchInlineSnapshot(`
+    expect(await getChangelog("pkg-a", cwd)).toMatchInlineSnapshot(`
       "# pkg-a
 
       ## 1.1.0
@@ -1344,17 +1600,19 @@ describe("workspace range", () => {
     `);
 
     // `pkg-b` should not be touched
-    expect(() => getChangelog("pkg-b", spy.mock.calls)).toThrowError();
+    await expect(() => getChangelog("pkg-b", cwd)).rejects.toThrow();
   });
 });
 
 describe("same package in different dependency types", () => {
   it("should update different range types correctly", async () => {
-    let cwd = await testdir({
+    const cwd = await testdir({
       "package.json": JSON.stringify({
         private: true,
+        name: "root-pkg",
         workspaces: ["packages/*"],
       }),
+      "package-lock.json": "",
       "packages/pkg-a/package.json": JSON.stringify({
         name: "pkg-a",
         version: "1.0.0",
@@ -1369,6 +1627,7 @@ describe("same package in different dependency types", () => {
         name: "pkg-b",
         version: "1.0.0",
       }),
+      ".changeset/config.json": JSON.stringify(modifiedDefaultConfig),
     });
     await writeChangeset(
       {
@@ -1380,12 +1639,12 @@ describe("same package in different dependency types", () => {
         ],
         summary: "a very useful summary for the first change",
       },
-      cwd
+      cwd,
     );
 
-    await version(cwd, defaultOptions, modifiedDefaultConfig);
+    await version({ cwd });
 
-    let packages = (await getPackages(cwd))!;
+    const packages = await getPackages(cwd);
     expect(packages.packages.map((x) => x.packageJson)).toEqual([
       {
         devDependencies: {
@@ -1410,8 +1669,10 @@ describe("snapshot release", () => {
     const cwd = await testdir({
       "package.json": JSON.stringify({
         private: true,
+        name: "root-pkg",
         workspaces: ["packages/*"],
       }),
+      "package-lock.json": "",
       "packages/pkg-a/package.json": JSON.stringify({
         name: "pkg-a",
         version: "1.0.0",
@@ -1422,6 +1683,10 @@ describe("snapshot release", () => {
       "packages/pkg-b/package.json": JSON.stringify({
         name: "pkg-b",
         version: "1.0.0",
+      }),
+      ".changeset/config.json": JSON.stringify({
+        ...modifiedDefaultConfig,
+        commit: false,
       }),
     });
     await writeChangesets(
@@ -1434,31 +1699,21 @@ describe("snapshot release", () => {
           ],
         },
       ],
-      cwd
-    );
-    const spy = jest.spyOn(fs, "writeFile");
-    await version(
       cwd,
-      {
-        snapshot: "experimental",
-      },
-      {
-        ...modifiedDefaultConfig,
-        commit: false,
-      }
     );
-    expect(getPkgJSON("pkg-a", spy.mock.calls)).toEqual(
+    await version({ cwd, snapshot: "experimental" });
+    expect(await getPkgJSON("pkg-a", cwd)).toEqual(
       expect.objectContaining({
         name: "pkg-a",
         version: expect.stringContaining("0.0.0-experimental-"),
-      })
+      }),
     );
 
-    expect(getPkgJSON("pkg-b", spy.mock.calls)).toEqual(
+    expect(await getPkgJSON("pkg-b", cwd)).toEqual(
       expect.objectContaining({
         name: "pkg-b",
         version: expect.stringContaining("0.0.0-experimental-"),
-      })
+      }),
     );
   });
 
@@ -1466,8 +1721,10 @@ describe("snapshot release", () => {
     const cwd = await testdir({
       "package.json": JSON.stringify({
         private: true,
+        name: "root-pkg",
         workspaces: ["packages/*"],
       }),
+      "package-lock.json": "",
       "packages/pkg-a/package.json": JSON.stringify({
         name: "pkg-a",
         version: "1.0.0",
@@ -1478,6 +1735,10 @@ describe("snapshot release", () => {
       "packages/pkg-b/package.json": JSON.stringify({
         name: "pkg-b",
         version: "1.0.0",
+      }),
+      ".changeset/config.json": JSON.stringify({
+        ...modifiedDefaultConfig,
+        commit: ["@changesets/cli/commit", null],
       }),
     });
     await writeChangesets(
@@ -1490,22 +1751,13 @@ describe("snapshot release", () => {
           ],
         },
       ],
-      cwd
+      cwd,
     );
-    const spy = jest.spyOn(git, "commit");
+    const spy = vi.spyOn(git, "commit");
 
     expect(spy).not.toHaveBeenCalled();
 
-    await version(
-      cwd,
-      {
-        snapshot: "experimental",
-      },
-      {
-        ...modifiedDefaultConfig,
-        commit: [commitPath, null],
-      }
-    );
+    await version({ cwd, snapshot: "experimental" });
 
     expect(spy).not.toHaveBeenCalled();
   });
@@ -1514,28 +1766,25 @@ describe("snapshot release", () => {
     const cwd = await testdir({
       "package.json": JSON.stringify({
         private: true,
+        name: "root-pkg",
         workspaces: ["packages/*"],
       }),
+      "package-lock.json": "",
       "packages/pkg-a/package.json": JSON.stringify({
         name: "pkg-a",
         version: "1.0.0",
       }),
+      ".changeset/config.json": JSON.stringify(modifiedDefaultConfig),
     });
     await writeChangeset(
       {
         releases: [{ name: "pkg-a", type: "none" }],
         summary: "some internal stuff",
       },
-      cwd
+      cwd,
     );
 
-    await version(
-      cwd,
-      {
-        snapshot: true,
-      },
-      modifiedDefaultConfig
-    );
+    await version({ cwd, snapshot: true });
 
     expect((await getPackages(cwd)).packages.map((x) => x.packageJson))
       .toMatchInlineSnapshot(`
@@ -1548,47 +1797,44 @@ describe("snapshot release", () => {
     `);
   });
 
-  it(
-    "should not bump version of an ignored package when its dependency gets updated",
-    mockGlobalDate(async () => {
-      const cwd = await testdir({
-        "package.json": JSON.stringify({
-          private: true,
-          workspaces: ["packages/*"],
-        }),
-        "packages/pkg-a/package.json": JSON.stringify({
-          name: "pkg-a",
-          version: "1.0.0",
-          dependencies: {
-            "pkg-b": "1.0.0",
-          },
-        }),
-        "packages/pkg-b/package.json": JSON.stringify({
-          name: "pkg-b",
-          version: "1.0.0",
-        }),
-      });
-      await writeChangeset(
-        {
-          releases: [{ name: "pkg-b", type: "major" }],
-          summary: "a very useful summary",
-        },
-        cwd
-      );
+  it("should not bump version of an ignored package when its dependency gets updated", async () => {
+    vi.setSystemTime("2021-12-13T00:07:30.879Z");
 
-      await version(
-        cwd,
-        {
-          snapshot: true,
+    const cwd = await testdir({
+      "package.json": JSON.stringify({
+        private: true,
+        name: "root-pkg",
+        workspaces: ["packages/*"],
+      }),
+      "yarn.lock": "",
+      "packages/pkg-a/package.json": JSON.stringify({
+        name: "pkg-a",
+        version: "1.0.0",
+        dependencies: {
+          "pkg-b": "1.0.0",
         },
-        {
-          ...modifiedDefaultConfig,
-          ignore: ["pkg-a"],
-        }
-      );
+      }),
+      "packages/pkg-b/package.json": JSON.stringify({
+        name: "pkg-b",
+        version: "1.0.0",
+      }),
+      ".changeset/config.json": JSON.stringify({
+        ...modifiedDefaultConfig,
+        ignore: ["pkg-a"],
+      }),
+    });
+    await writeChangeset(
+      {
+        releases: [{ name: "pkg-b", type: "major" }],
+        summary: "a very useful summary",
+      },
+      cwd,
+    );
 
-      expect((await getPackages(cwd)).packages.map((x) => x.packageJson))
-        .toMatchInlineSnapshot(`
+    await version({ cwd, snapshot: true });
+
+    expect((await getPackages(cwd)).packages.map((x) => x.packageJson))
+      .toMatchInlineSnapshot(`
         [
           {
             "dependencies": {
@@ -1603,8 +1849,7 @@ describe("snapshot release", () => {
           },
         ]
       `);
-    })
-  );
+  });
 
   describe("snapshotPrereleaseTemplate", () => {
     it('should throw an error when "{tag}" and empty snapshot is used', async () => {
@@ -1613,6 +1858,7 @@ describe("snapshot release", () => {
           private: true,
           workspaces: ["packages/*"],
         }),
+        "package-lock.json": "",
         "packages/pkg-a/package.json": JSON.stringify({
           name: "pkg-a",
           version: "1.0.0",
@@ -1623,6 +1869,14 @@ describe("snapshot release", () => {
         "packages/pkg-b/package.json": JSON.stringify({
           name: "pkg-b",
           version: "1.0.0",
+        }),
+        ".changeset/config.json": JSON.stringify({
+          ...modifiedDefaultConfig,
+          commit: false,
+          snapshot: {
+            ...modifiedDefaultConfig.snapshot,
+            prereleaseTemplate: `{tag}.{commit}`,
+          },
         }),
       });
       await writeChangesets(
@@ -1635,25 +1889,11 @@ describe("snapshot release", () => {
             ],
           },
         ],
-        cwd
+        cwd,
       );
-      jest.spyOn(fs, "writeFile");
 
-      expect(
-        version(
-          cwd,
-          { snapshot: true },
-          {
-            ...modifiedDefaultConfig,
-            commit: false,
-            snapshot: {
-              ...modifiedDefaultConfig.snapshot,
-              prereleaseTemplate: `{tag}.{commit}`,
-            },
-          }
-        )
-      ).rejects.toThrow(
-        'Failed to compose snapshot version: "{tag}" placeholder is used without having a value defined!'
+      await expect(version({ cwd, snapshot: true })).rejects.toThrow(
+        'Failed to compose snapshot version: "{tag}" placeholder is used without having a value defined!',
       );
     });
 
@@ -1663,6 +1903,7 @@ describe("snapshot release", () => {
           private: true,
           workspaces: ["packages/*"],
         }),
+        "package-lock.json": "",
         "packages/pkg-a/package.json": JSON.stringify({
           name: "pkg-a",
           version: "1.0.0",
@@ -1673,6 +1914,14 @@ describe("snapshot release", () => {
         "packages/pkg-b/package.json": JSON.stringify({
           name: "pkg-b",
           version: "1.0.0",
+        }),
+        ".changeset/config.json": JSON.stringify({
+          ...modifiedDefaultConfig,
+          commit: false,
+          snapshot: {
+            ...modifiedDefaultConfig.snapshot,
+            prereleaseTemplate: `{commit}`,
+          },
         }),
       });
       await writeChangesets(
@@ -1685,25 +1934,11 @@ describe("snapshot release", () => {
             ],
           },
         ],
-        cwd
+        cwd,
       );
-      jest.spyOn(fs, "writeFile");
 
-      expect(
-        version(
-          cwd,
-          { snapshot: "test" },
-          {
-            ...modifiedDefaultConfig,
-            commit: false,
-            snapshot: {
-              ...modifiedDefaultConfig.snapshot,
-              prereleaseTemplate: `{commit}`,
-            },
-          }
-        )
-      ).rejects.toThrow(
-        "Failed to compose snapshot version: \"{tag}\" placeholder is missing, but the snapshot parameter is defined (value: 'test')"
+      await expect(version({ cwd, snapshot: "test" })).rejects.toThrow(
+        "Failed to compose snapshot version: \"{tag}\" placeholder is missing, but the snapshot parameter is defined (value: 'test')",
       );
     });
 
@@ -1711,82 +1946,77 @@ describe("snapshot release", () => {
       // Template-based
       ["{tag}", "test", "0.0.0-test"],
       ["{tag}-{tag}", "test", "0.0.0-test-test"],
-      ["{commit}", true, "0.0.0-abcdef"],
+      ["{commit}", true, "0.0.0-abcdefghijklmnopqrstuvwxyz"],
+      ["{commit-short}", true, "0.0.0-abcdefg"],
       ["{timestamp}", true, "0.0.0-1639354050879"],
       ["{datetime}", true, "0.0.0-20211213000730"],
       // Mixing template and static string
       [
         "{tag}.{timestamp}.{commit}",
         "alpha",
-        "0.0.0-alpha.1639354050879.abcdef",
+        "0.0.0-alpha.1639354050879.abcdefghijklmnopqrstuvwxyz",
       ],
+      ["{tag}.{commit-short}", "alpha", "0.0.0-alpha.abcdefg"],
       ["{datetime}-{tag}", "alpha", "0.0.0-20211213000730-alpha"],
-      // Legacy support
-      ["", "test", "0.0.0-test-20211213000730"],
-      [undefined, "canary", "0.0.0-canary-20211213000730"],
-      [null, "alpha", "0.0.0-alpha-20211213000730"],
     ])(
-      "should customize release correctly based on snapshotPrereleaseTemplate template: %p (tag: '%p')",
-      mockGlobalDate(
-        async (snapshotTemplate, snapshotValue, expectedResult) => {
-          const cwd = await testdir({
-            "package.json": JSON.stringify({
-              private: true,
-              workspaces: ["packages/*"],
-            }),
-            "packages/pkg-a/package.json": JSON.stringify({
-              name: "pkg-a",
-              version: "1.0.0",
-              dependencies: {
-                "pkg-b": "1.0.0",
-              },
-            }),
-            "packages/pkg-b/package.json": JSON.stringify({
-              name: "pkg-b",
-              version: "1.0.0",
-            }),
-          });
-          await writeChangesets(
-            [
-              {
-                summary: "This is a summary too",
-                releases: [
-                  { name: "pkg-a", type: "minor" },
-                  { name: "pkg-b", type: "patch" },
-                ],
-              },
-            ],
-            cwd
-          );
-          const spy = jest.spyOn(fs, "writeFile");
-          await version(
-            cwd,
-            { snapshot: snapshotValue },
+      "should customize release correctly based on snapshotPrereleaseTemplate template: %s (tag: '%s')",
+      async (snapshotTemplate, snapshotValue, expectedResult) => {
+        vi.setSystemTime("2021-12-13T00:07:30.879Z");
+
+        const cwd = await testdir({
+          "package.json": JSON.stringify({
+            private: true,
+            workspaces: ["packages/*"],
+          }),
+          "yarn.lock": "",
+          "packages/pkg-a/package.json": JSON.stringify({
+            name: "pkg-a",
+            version: "1.0.0",
+            dependencies: {
+              "pkg-b": "1.0.0",
+            },
+          }),
+          "packages/pkg-b/package.json": JSON.stringify({
+            name: "pkg-b",
+            version: "1.0.0",
+          }),
+          ".changeset/config.json": JSON.stringify({
+            ...modifiedDefaultConfig,
+            commit: false,
+            snapshot: {
+              ...modifiedDefaultConfig.snapshot,
+              prereleaseTemplate: snapshotTemplate as string,
+            },
+          }),
+        });
+        await writeChangesets(
+          [
             {
-              ...modifiedDefaultConfig,
-              commit: false,
-              snapshot: {
-                ...modifiedDefaultConfig.snapshot,
-                prereleaseTemplate: snapshotTemplate as string,
-              },
-            }
-          );
+              summary: "This is a summary too",
+              releases: [
+                { name: "pkg-a", type: "minor" },
+                { name: "pkg-b", type: "patch" },
+              ],
+            },
+          ],
+          cwd,
+        );
+        await version({ cwd, snapshot: snapshotValue });
 
-          expect(getPkgJSON("pkg-a", spy.mock.calls)).toEqual(
-            expect.objectContaining({
-              name: "pkg-a",
-              version: expectedResult,
-            })
-          );
+        expect(await getPkgJSON("pkg-a", cwd)).toEqual(
+          expect.objectContaining({
+            name: "pkg-a",
+            version: expectedResult,
+          }),
+        );
 
-          expect(getPkgJSON("pkg-b", spy.mock.calls)).toEqual(
-            expect.objectContaining({
-              name: "pkg-b",
-              version: expectedResult,
-            })
-          );
-        }
-      )
+        expect(await getPkgJSON("pkg-b", cwd)).toEqual(
+          expect.objectContaining({
+            name: "pkg-b",
+            version: expectedResult,
+          }),
+        );
+      },
     );
   });
 
@@ -1797,6 +2027,7 @@ describe("snapshot release", () => {
           private: true,
           workspaces: ["packages/*"],
         }),
+        "package-lock.json": "",
         "packages/pkg-a/package.json": JSON.stringify({
           name: "pkg-a",
           version: "1.0.0",
@@ -1807,6 +2038,14 @@ describe("snapshot release", () => {
         "packages/pkg-b/package.json": JSON.stringify({
           name: "pkg-b",
           version: "1.0.0",
+        }),
+        ".changeset/config.json": JSON.stringify({
+          ...modifiedDefaultConfig,
+          commit: false,
+          snapshot: {
+            useCalculatedVersion: true,
+            prereleaseTemplate: undefined,
+          },
         }),
       });
       await writeChangesets(
@@ -1819,35 +2058,21 @@ describe("snapshot release", () => {
             ],
           },
         ],
-        cwd
-      );
-      const spy = jest.spyOn(fs, "writeFile");
-      await version(
         cwd,
-        {
-          snapshot: "experimental",
-        },
-        {
-          ...modifiedDefaultConfig,
-          commit: false,
-          snapshot: {
-            useCalculatedVersion: true,
-            prereleaseTemplate: null,
-          },
-        }
       );
-      expect(getPkgJSON("pkg-a", spy.mock.calls)).toEqual(
+      await version({ cwd, snapshot: "experimental" });
+      expect(await getPkgJSON("pkg-a", cwd)).toEqual(
         expect.objectContaining({
           name: "pkg-a",
           version: expect.stringContaining("1.1.0-experimental-"),
-        })
+        }),
       );
 
-      expect(getPkgJSON("pkg-b", spy.mock.calls)).toEqual(
+      expect(await getPkgJSON("pkg-b", cwd)).toEqual(
         expect.objectContaining({
           name: "pkg-b",
           version: expect.stringContaining("1.0.1-experimental-"),
-        })
+        }),
       );
     });
 
@@ -1857,9 +2082,17 @@ describe("snapshot release", () => {
           private: true,
           workspaces: ["packages/*"],
         }),
+        "package-lock.json": "",
         "packages/pkg-a/package.json": JSON.stringify({
           name: "pkg-a",
           version: "1.0.0",
+        }),
+        ".changeset/config.json": JSON.stringify({
+          ...modifiedDefaultConfig,
+          snapshot: {
+            useCalculatedVersion: true,
+            prereleaseTemplate: undefined,
+          },
         }),
       });
       await writeChangeset(
@@ -1867,22 +2100,10 @@ describe("snapshot release", () => {
           releases: [{ name: "pkg-a", type: "none" }],
           summary: "some internal stuff",
         },
-        cwd
+        cwd,
       );
 
-      await version(
-        cwd,
-        {
-          snapshot: true,
-        },
-        {
-          ...modifiedDefaultConfig,
-          snapshot: {
-            useCalculatedVersion: true,
-            prereleaseTemplate: null,
-          },
-        }
-      );
+      await version({ cwd, snapshot: true });
 
       expect((await getPackages(cwd)).packages.map((x) => x.packageJson))
         .toMatchInlineSnapshot(`
@@ -1895,51 +2116,47 @@ describe("snapshot release", () => {
       `);
     });
 
-    it(
-      "should not bump version of an ignored package when its dependency gets updated",
-      mockGlobalDate(async () => {
-        const cwd = await testdir({
-          "package.json": JSON.stringify({
-            private: true,
-            workspaces: ["packages/*"],
-          }),
-          "packages/pkg-a/package.json": JSON.stringify({
-            name: "pkg-a",
-            version: "1.0.0",
-            dependencies: {
-              "pkg-b": "1.0.0",
-            },
-          }),
-          "packages/pkg-b/package.json": JSON.stringify({
-            name: "pkg-b",
-            version: "1.0.0",
-          }),
-        });
-        await writeChangeset(
-          {
-            releases: [{ name: "pkg-b", type: "major" }],
-            summary: "a very useful summary",
-          },
-          cwd
-        );
+    it("should not bump version of an ignored package when its dependency gets updated", async () => {
+      vi.setSystemTime("2021-12-13T00:07:30.879Z");
 
-        await version(
-          cwd,
-          {
-            snapshot: true,
+      const cwd = await testdir({
+        "package.json": JSON.stringify({
+          private: true,
+          workspaces: ["packages/*"],
+        }),
+        "yarn.lock": "",
+        "packages/pkg-a/package.json": JSON.stringify({
+          name: "pkg-a",
+          version: "1.0.0",
+          dependencies: {
+            "pkg-b": "1.0.0",
           },
-          {
-            ...modifiedDefaultConfig,
-            ignore: ["pkg-a"],
-            snapshot: {
-              useCalculatedVersion: true,
-              prereleaseTemplate: null,
-            },
-          }
-        );
+        }),
+        "packages/pkg-b/package.json": JSON.stringify({
+          name: "pkg-b",
+          version: "1.0.0",
+        }),
+        ".changeset/config.json": JSON.stringify({
+          ...modifiedDefaultConfig,
+          ignore: ["pkg-a"],
+          snapshot: {
+            useCalculatedVersion: true,
+            prereleaseTemplate: undefined,
+          },
+        }),
+      });
+      await writeChangeset(
+        {
+          releases: [{ name: "pkg-b", type: "major" }],
+          summary: "a very useful summary",
+        },
+        cwd,
+      );
 
-        expect((await getPackages(cwd)).packages.map((x) => x.packageJson))
-          .toMatchInlineSnapshot(`
+      await version({ cwd, snapshot: true });
+
+      expect((await getPackages(cwd)).packages.map((x) => x.packageJson))
+        .toMatchInlineSnapshot(`
           [
             {
               "dependencies": {
@@ -1954,8 +2171,7 @@ describe("snapshot release", () => {
             },
           ]
         `);
-      })
-    );
+    });
   });
 });
 
@@ -1964,8 +2180,10 @@ describe("updateInternalDependents: always", () => {
     const cwd = await testdir({
       "package.json": JSON.stringify({
         private: true,
+        name: "root-pkg",
         workspaces: ["packages/*"],
       }),
+      "package-lock.json": "",
       "packages/pkg-a/package.json": JSON.stringify({
         name: "pkg-a",
         version: "1.0.0",
@@ -1977,39 +2195,39 @@ describe("updateInternalDependents: always", () => {
         name: "pkg-b",
         version: "1.0.0",
       }),
+      ".changeset/config.json": JSON.stringify({
+        ...modifiedDefaultConfig,
+        ___experimentalUnsafeOptions_WILL_CHANGE_IN_PATCH: {
+          ...defaultConfig.___experimentalUnsafeOptions_WILL_CHANGE_IN_PATCH,
+          updateInternalDependents: "always",
+        },
+      }),
     });
-    const spy = jest.spyOn(fs, "writeFile");
     await writeChangeset(
       {
         summary: "This is not a summary",
         releases: [{ name: "pkg-b", type: "patch" }],
       },
-      cwd
+      cwd,
     );
-    await version(cwd, defaultOptions, {
-      ...modifiedDefaultConfig,
-      ___experimentalUnsafeOptions_WILL_CHANGE_IN_PATCH: {
-        ...defaultConfig.___experimentalUnsafeOptions_WILL_CHANGE_IN_PATCH,
-        updateInternalDependents: "always",
-      },
-    });
+    await version({ cwd });
 
-    expect(getPkgJSON("pkg-a", spy.mock.calls)).toEqual(
+    expect(await getPkgJSON("pkg-a", cwd)).toEqual(
       expect.objectContaining({
         name: "pkg-a",
         version: "1.0.1",
         dependencies: {
           "pkg-b": "^1.0.1",
         },
-      })
+      }),
     );
-    expect(getPkgJSON("pkg-b", spy.mock.calls)).toEqual(
+    expect(await getPkgJSON("pkg-b", cwd)).toEqual(
       expect.objectContaining({
         name: "pkg-b",
         version: "1.0.1",
-      })
+      }),
     );
-    expect(getChangelog("pkg-a", spy.mock.calls)).toMatchInlineSnapshot(`
+    expect(await getChangelog("pkg-a", cwd)).toMatchInlineSnapshot(`
       "# pkg-a
 
       ## 1.0.1
@@ -2020,7 +2238,7 @@ describe("updateInternalDependents: always", () => {
         - pkg-b@1.0.1
       "
     `);
-    expect(getChangelog("pkg-b", spy.mock.calls)).toMatchInlineSnapshot(`
+    expect(await getChangelog("pkg-b", cwd)).toMatchInlineSnapshot(`
       "# pkg-b
 
       ## 1.0.1
@@ -2036,8 +2254,10 @@ describe("updateInternalDependents: always", () => {
     const cwd = await testdir({
       "package.json": JSON.stringify({
         private: true,
+        name: "root-pkg",
         workspaces: ["packages/*"],
       }),
+      "package-lock.json": "",
       "packages/pkg-a/package.json": JSON.stringify({
         name: "pkg-a",
         version: "1.0.0",
@@ -2052,43 +2272,49 @@ describe("updateInternalDependents: always", () => {
         version: "1.0.0",
         dependencies: { "pkg-b": "1.0.0" },
       }),
+      ".changeset/config.json": JSON.stringify({
+        ...modifiedDefaultConfig,
+        ___experimentalUnsafeOptions_WILL_CHANGE_IN_PATCH: {
+          ...defaultConfig.___experimentalUnsafeOptions_WILL_CHANGE_IN_PATCH,
+          updateInternalDependents: "always",
+        },
+      }),
     });
 
-    const spy = jest.spyOn(fs, "writeFile");
     await writeChangeset(
       {
         summary: "This is a summary",
         releases: [{ name: "pkg-a", type: "minor" }],
       },
-      cwd
+      cwd,
     );
-    await version(cwd, defaultOptions, {
-      ...modifiedDefaultConfig,
-      ___experimentalUnsafeOptions_WILL_CHANGE_IN_PATCH: {
-        ...defaultConfig.___experimentalUnsafeOptions_WILL_CHANGE_IN_PATCH,
-        updateInternalDependents: "always",
-      },
-    });
+    await version({ cwd });
 
-    expect(getPkgJSON("pkg-a", spy.mock.calls)).toEqual(
+    expect(await getPkgJSON("pkg-a", cwd)).toEqual(
       expect.objectContaining({
         name: "pkg-a",
         version: "1.1.0",
-      })
+      }),
     );
-    expect(getPkgJSON("pkg-b", spy.mock.calls)).toEqual(
+    expect(await getPkgJSON("pkg-b", cwd)).toEqual(
       expect.objectContaining({
         name: "pkg-b",
         version: "1.0.0",
         devDependencies: {
           "pkg-a": "1.1.0",
         },
-      })
+      }),
     );
     // `pkg-c` should not be touched
-    expect(() => getPkgJSON("pkg-c", spy.mock.calls)).toThrowError();
+    expect(await getPkgJSON("pkg-c", cwd)).toEqual(
+      expect.objectContaining({
+        name: "pkg-c",
+        version: "1.0.0",
+        dependencies: { "pkg-b": "1.0.0" },
+      }),
+    );
 
-    expect(getChangelog("pkg-a", spy.mock.calls)).toMatchInlineSnapshot(`
+    expect(await getChangelog("pkg-a", cwd)).toMatchInlineSnapshot(`
       "# pkg-a
 
       ## 1.1.0
@@ -2101,16 +2327,22 @@ describe("updateInternalDependents: always", () => {
 
     // pkg-b and - pkg-c are not being released so changelogs should not be
     // generated for them
-    expect(() => getChangelog("pkg-b", spy.mock.calls)).toThrowError();
-    expect(() => getChangelog("pkg-c", spy.mock.calls)).toThrowError();
+    await expect(
+      fs.access(await getFilePath("pkg-b", "CHANGELOG.md", cwd)),
+    ).rejects.toThrow();
+    await expect(
+      fs.access(await getFilePath("pkg-c", "CHANGELOG.md", cwd)),
+    ).rejects.toThrow();
   });
 
   it("should not bump dependant when it depends on an npm tag of a bumped dependency", async () => {
     const cwd = await testdir({
       "package.json": JSON.stringify({
         private: true,
+        name: "root-pkg",
         workspaces: ["packages/*"],
       }),
+      "package-lock.json": "",
       "packages/pkg-a/package.json": JSON.stringify({
         name: "pkg-a",
         version: "1.0.0",
@@ -2120,38 +2352,46 @@ describe("updateInternalDependents: always", () => {
         version: "1.0.0",
         dependencies: { "pkg-a": "bulbasaur" }, // using tag version from npm
       }),
+      ".changeset/config.json": JSON.stringify({
+        ...modifiedDefaultConfig,
+        ___experimentalUnsafeOptions_WILL_CHANGE_IN_PATCH: {
+          ...defaultConfig.___experimentalUnsafeOptions_WILL_CHANGE_IN_PATCH,
+          updateInternalDependents: "always",
+        },
+      }),
     });
-
-    const spy = jest.spyOn(fs, "writeFile");
 
     await writeChangeset(
       {
         summary: "This is some fix",
         releases: [{ name: "pkg-b", type: "patch" }],
       },
-      cwd
+      cwd,
     );
-    await version(cwd, defaultOptions, {
-      ...modifiedDefaultConfig,
-      ___experimentalUnsafeOptions_WILL_CHANGE_IN_PATCH: {
-        ...defaultConfig.___experimentalUnsafeOptions_WILL_CHANGE_IN_PATCH,
-        updateInternalDependents: "always",
-      },
-    });
+    await version({ cwd });
 
-    expect(() => getPkgJSON("pkg-a", spy.mock.calls)).toThrow();
+    // `pkg-a` should not be touched
+    expect(await getPkgJSON("pkg-a", cwd)).toEqual(
+      expect.objectContaining({
+        name: "pkg-a",
+        version: "1.0.0",
+      }),
+    );
 
-    expect(getPkgJSON("pkg-b", spy.mock.calls)).toEqual(
+    expect(await getPkgJSON("pkg-b", cwd)).toEqual(
       expect.objectContaining({
         name: "pkg-b",
         version: "1.0.1",
         dependencies: { "pkg-a": "bulbasaur" },
-      })
+      }),
     );
 
-    expect(() => getChangelog("pkg-a", spy.mock.calls)).toThrow();
+    // shouldn't be created
+    await expect(
+      fs.access(await getFilePath("pkg-a", "CHANGELOG.md", cwd)),
+    ).rejects.toThrow();
 
-    expect(getChangelog("pkg-b", spy.mock.calls)).toMatchInlineSnapshot(`
+    expect(await getChangelog("pkg-b", cwd)).toMatchInlineSnapshot(`
       "# pkg-b
 
       ## 1.0.1
@@ -2167,8 +2407,10 @@ describe("updateInternalDependents: always", () => {
     const cwd = await testdir({
       "package.json": JSON.stringify({
         private: true,
+        name: "root-pkg",
         workspaces: ["packages/*"],
       }),
+      "package-lock.json": "",
       "packages/pkg-a/package.json": JSON.stringify({
         name: "pkg-a",
         version: "1.0.0",
@@ -2178,46 +2420,46 @@ describe("updateInternalDependents: always", () => {
         version: "1.0.0",
         dependencies: { "pkg-a": "bulbasaur" }, // using tag version from npm
       }),
+      ".changeset/config.json": JSON.stringify({
+        ...modifiedDefaultConfig,
+        ___experimentalUnsafeOptions_WILL_CHANGE_IN_PATCH: {
+          ...defaultConfig.___experimentalUnsafeOptions_WILL_CHANGE_IN_PATCH,
+          updateInternalDependents: "always",
+        },
+      }),
     });
 
-    const spy = jest.spyOn(fs, "writeFile");
     await writeChangeset(
       {
         summary: "This is a summary",
         releases: [{ name: "pkg-a", type: "minor" }],
       },
-      cwd
+      cwd,
     );
     await writeChangeset(
       {
         summary: "This is some fix",
         releases: [{ name: "pkg-b", type: "patch" }],
       },
-      cwd
+      cwd,
     );
-    await version(cwd, defaultOptions, {
-      ...modifiedDefaultConfig,
-      ___experimentalUnsafeOptions_WILL_CHANGE_IN_PATCH: {
-        ...defaultConfig.___experimentalUnsafeOptions_WILL_CHANGE_IN_PATCH,
-        updateInternalDependents: "always",
-      },
-    });
+    await version({ cwd });
 
-    expect(getPkgJSON("pkg-a", spy.mock.calls)).toEqual(
+    expect(await getPkgJSON("pkg-a", cwd)).toEqual(
       expect.objectContaining({
         name: "pkg-a",
         version: "1.1.0",
-      })
+      }),
     );
-    expect(getPkgJSON("pkg-b", spy.mock.calls)).toEqual(
+    expect(await getPkgJSON("pkg-b", cwd)).toEqual(
       expect.objectContaining({
         name: "pkg-b",
         version: "1.0.1",
         dependencies: { "pkg-a": "bulbasaur" },
-      })
+      }),
     );
 
-    expect(getChangelog("pkg-a", spy.mock.calls)).toMatchInlineSnapshot(`
+    expect(await getChangelog("pkg-a", cwd)).toMatchInlineSnapshot(`
       "# pkg-a
 
       ## 1.1.0
@@ -2228,7 +2470,7 @@ describe("updateInternalDependents: always", () => {
       "
     `);
 
-    expect(getChangelog("pkg-b", spy.mock.calls)).toMatchInlineSnapshot(`
+    expect(await getChangelog("pkg-b", cwd)).toMatchInlineSnapshot(`
       "# pkg-b
 
       ## 1.0.1
@@ -2246,8 +2488,10 @@ describe("pre", () => {
     const cwd = await testdir({
       "package.json": JSON.stringify({
         private: true,
+        name: "root-pkg",
         workspaces: ["packages/*"],
       }),
+      "package-lock.json": "",
       "packages/pkg-a/package.json": JSON.stringify({
         name: "pkg-a",
         version: "1.0.0",
@@ -2259,17 +2503,18 @@ describe("pre", () => {
         name: "pkg-b",
         version: "1.0.0",
       }),
+      ".changeset/config.json": JSON.stringify(modifiedDefaultConfig),
     });
-    await pre(cwd, { command: "enter", tag: "next" });
+    await pre({ cwd, command: "enter", tag: "next" });
     await writeChangeset(
       {
         releases: [{ name: "pkg-b", type: "patch" }],
         summary: "a very useful summary for the first change",
       },
-      cwd
+      cwd,
     );
-    await version(cwd, defaultOptions, modifiedDefaultConfig);
-    let packages = (await getPackages(cwd))!;
+    await version({ cwd });
+    let packages = await getPackages(cwd);
     expect(packages.packages.map((x) => x.packageJson)).toEqual([
       {
         dependencies: {
@@ -2288,10 +2533,10 @@ describe("pre", () => {
         releases: [{ name: "pkg-a", type: "patch" }],
         summary: "a very useful summary",
       },
-      cwd
+      cwd,
     );
 
-    await version(cwd, defaultOptions, modifiedDefaultConfig);
+    await version({ cwd });
     packages = (await getPackages(cwd))!;
     expect(packages.packages.map((x) => x.packageJson)).toEqual([
       {
@@ -2311,9 +2556,9 @@ describe("pre", () => {
         releases: [{ name: "pkg-a", type: "patch" }],
         summary: "a very useful summary for the second change",
       },
-      cwd
+      cwd,
     );
-    await version(cwd, defaultOptions, modifiedDefaultConfig);
+    await version({ cwd });
     packages = (await getPackages(cwd))!;
     expect(packages.packages.map((x) => x.packageJson)).toEqual([
       {
@@ -2333,9 +2578,9 @@ describe("pre", () => {
         releases: [{ name: "pkg-a", type: "minor" }],
         summary: "a very useful summary for the third change",
       },
-      cwd
+      cwd,
     );
-    await version(cwd, defaultOptions, modifiedDefaultConfig);
+    await version({ cwd });
     packages = (await getPackages(cwd))!;
     expect(packages.packages.map((x) => x.packageJson)).toMatchInlineSnapshot(`
       [
@@ -2352,8 +2597,8 @@ describe("pre", () => {
         },
       ]
     `);
-    await pre(cwd, { command: "exit" });
-    await version(cwd, defaultOptions, modifiedDefaultConfig);
+    await pre({ cwd, command: "exit" });
+    await version({ cwd });
     packages = (await getPackages(cwd))!;
     expect(packages.packages.map((x) => x.packageJson)).toEqual([
       {
@@ -2371,8 +2616,8 @@ describe("pre", () => {
     expect(
       await fs.readFile(
         path.join(packages.packages[0].dir, "CHANGELOG.md"),
-        "utf8"
-      )
+        "utf8",
+      ),
     ).toMatchInlineSnapshot(`
       "# pkg-a
 
@@ -2418,8 +2663,8 @@ describe("pre", () => {
     expect(
       await fs.readFile(
         path.join(packages.packages[1].dir, "CHANGELOG.md"),
-        "utf8"
-      )
+        "utf8",
+      ),
     ).toMatchInlineSnapshot(`
       "# pkg-b
 
@@ -2437,12 +2682,71 @@ describe("pre", () => {
       "
     `);
   });
+
+  it("should update dependencies in ignored packages when exiting pre mode", async () => {
+    const cwd = await testdir({
+      "package.json": JSON.stringify({
+        private: true,
+        name: "root-pkg",
+        workspaces: ["packages/*"],
+      }),
+      "package-lock.json": "",
+      "packages/pkg-a/package.json": JSON.stringify({
+        name: "pkg-a",
+        version: "1.0.0",
+      }),
+      "packages/pkg-b/package.json": JSON.stringify({
+        name: "pkg-b",
+        version: "1.0.0",
+        dependencies: {
+          "pkg-a": "1.0.0",
+        },
+      }),
+      ".changeset/config.json": JSON.stringify(modifiedDefaultConfig),
+    });
+
+    await pre({ cwd, command: "enter", tag: "next" });
+    await writeChangeset(
+      {
+        releases: [{ name: "pkg-a", type: "patch" }],
+        summary: "a very useful summary",
+      },
+      cwd,
+    );
+    await version({ cwd });
+
+    expect(await getPkgJSON("pkg-a", cwd)).toEqual(
+      expect.objectContaining({ version: "1.0.1-next.0" }),
+    );
+    expect(await getPkgJSON("pkg-b", cwd)).toEqual(
+      expect.objectContaining({
+        version: "1.0.1-next.0",
+        dependencies: { "pkg-a": "1.0.1-next.0" },
+      }),
+    );
+
+    await pre({ cwd, command: "exit" });
+    await version({ cwd, ignore: ["pkg-b"] });
+
+    expect(await getPkgJSON("pkg-a", cwd)).toEqual(
+      expect.objectContaining({ version: "1.0.1" }),
+    );
+    expect(await getPkgJSON("pkg-b", cwd)).toEqual(
+      expect.objectContaining({
+        version: "1.0.1-next.0",
+        dependencies: { "pkg-a": "1.0.1" },
+      }),
+    );
+  });
+
   it("should work with adding a package while in pre mode", async () => {
     const cwd = await testdir({
       "package.json": JSON.stringify({
         private: true,
+        name: "root-pkg",
         workspaces: ["packages/*"],
       }),
+      "package-lock.json": "",
       "packages/pkg-a/package.json": JSON.stringify({
         name: "pkg-a",
         version: "1.0.0",
@@ -2454,18 +2758,19 @@ describe("pre", () => {
         name: "pkg-b",
         version: "1.0.0",
       }),
+      ".changeset/config.json": JSON.stringify(modifiedDefaultConfig),
     });
-    await pre(cwd, { command: "enter", tag: "next" });
+    await pre({ cwd, command: "enter", tag: "next" });
     await writeChangeset(
       {
         releases: [{ name: "pkg-b", type: "patch" }],
         summary: "a very useful summary for the first change",
       },
-      cwd
+      cwd,
     );
 
-    await version(cwd, defaultOptions, modifiedDefaultConfig);
-    let packages = (await getPackages(cwd))!;
+    await version({ cwd });
+    let packages = await getPackages(cwd);
     expect(packages.packages.map((x) => x.packageJson)).toEqual([
       {
         dependencies: {
@@ -2479,11 +2784,18 @@ describe("pre", () => {
         version: "1.0.1-next.0",
       },
     ]);
-    await fs.mkdir(path.join(cwd, "packages", "pkg-c"));
-    await fs.writeJson(path.join(cwd, "packages", "pkg-c", "package.json"), {
-      name: "pkg-c",
-      version: "0.0.0",
-    });
+    await fs.mkdir(path.join(cwd, "packages", "pkg-c"), { recursive: true });
+    await fs.writeFile(
+      path.join(cwd, "packages", "pkg-c", "package.json"),
+      JSON.stringify(
+        {
+          name: "pkg-c",
+          version: "0.0.0",
+        },
+        null,
+        2,
+      ) + "\n",
+    );
     await writeChangeset(
       {
         releases: [
@@ -2492,9 +2804,9 @@ describe("pre", () => {
         ],
         summary: "a very useful summary for the first change",
       },
-      cwd
+      cwd,
     );
-    await version(cwd, defaultOptions, modifiedDefaultConfig);
+    await version({ cwd });
     packages = (await getPackages(cwd))!;
 
     expect(packages.packages.map((x) => x.packageJson)).toEqual([
@@ -2519,8 +2831,10 @@ describe("pre", () => {
     const cwd = await testdir({
       "package.json": JSON.stringify({
         private: true,
+        name: "root-pkg",
         workspaces: ["packages/*"],
       }),
+      "package-lock.json": "",
       "packages/pkg-a/package.json": JSON.stringify({
         name: "pkg-a",
         version: "1.0.0",
@@ -2532,16 +2846,17 @@ describe("pre", () => {
         name: "pkg-b",
         version: "1.0.0",
       }),
+      ".changeset/config.json": JSON.stringify(modifiedDefaultConfig),
     });
     await writeChangeset(
       {
         releases: [{ name: "pkg-a", type: "minor" }],
         summary: "a very useful summary for the first change",
       },
-      cwd
+      cwd,
     );
-    await version(cwd, defaultOptions, modifiedDefaultConfig);
-    let packages = (await getPackages(cwd))!;
+    await version({ cwd });
+    let packages = await getPackages(cwd);
 
     expect(packages.packages.map((x) => x.packageJson)).toEqual([
       {
@@ -2555,15 +2870,15 @@ describe("pre", () => {
       },
     ]);
 
-    await pre(cwd, { command: "enter", tag: "next" });
+    await pre({ cwd, command: "enter", tag: "next" });
     await writeChangeset(
       {
         releases: [{ name: "pkg-a", type: "patch" }],
         summary: "a very useful summary for the first change",
       },
-      cwd
+      cwd,
     );
-    await version(cwd, defaultOptions, modifiedDefaultConfig);
+    await version({ cwd });
     packages = (await getPackages(cwd))!;
 
     expect(packages.packages.map((x) => x.packageJson)).toEqual([
@@ -2580,11 +2895,13 @@ describe("pre", () => {
   });
   // https://github.com/changesets/changesets/pull/382#discussion_r434434182
   it("should bump patch version for packages that had prereleases, but caret dependencies are still in range", async () => {
-    let cwd = await testdir({
+    const cwd = await testdir({
       "package.json": JSON.stringify({
         private: true,
+        name: "root-pkg",
         workspaces: ["packages/*"],
       }),
+      "package-lock.json": "",
       "packages/pkg-a/package.json": JSON.stringify({
         name: "pkg-a",
         version: "1.0.0",
@@ -2596,18 +2913,19 @@ describe("pre", () => {
         name: "pkg-b",
         version: "1.0.0",
       }),
+      ".changeset/config.json": JSON.stringify(modifiedDefaultConfig),
     });
-    await pre(cwd, { command: "enter", tag: "next" });
+    await pre({ cwd, command: "enter", tag: "next" });
     await writeChangeset(
       {
         releases: [{ name: "pkg-b", type: "patch" }],
         summary: "a very useful summary for the first change",
       },
-      cwd
+      cwd,
     );
-    await version(cwd, defaultOptions, modifiedDefaultConfig);
+    await version({ cwd });
 
-    let packages = (await getPackages(cwd))!;
+    let packages = await getPackages(cwd);
     expect(packages.packages.map((x) => x.packageJson)).toEqual([
       {
         dependencies: {
@@ -2622,8 +2940,8 @@ describe("pre", () => {
       },
     ]);
 
-    await pre(cwd, { command: "exit" });
-    await version(cwd, defaultOptions, modifiedDefaultConfig);
+    await pre({ cwd, command: "exit" });
+    await version({ cwd });
 
     packages = (await getPackages(cwd))!;
     expect(packages.packages.map((x) => x.packageJson)).toEqual([
@@ -2645,8 +2963,10 @@ describe("pre", () => {
     const cwd = await testdir({
       "package.json": JSON.stringify({
         private: true,
+        name: "root-pkg",
         workspaces: ["packages/*"],
       }),
+      "package-lock.json": "",
       "packages/pkg-a/package.json": JSON.stringify({
         name: "pkg-a",
         version: "1.0.0",
@@ -2658,18 +2978,19 @@ describe("pre", () => {
         name: "pkg-b",
         version: "1.0.0",
       }),
+      ".changeset/config.json": JSON.stringify(modifiedDefaultConfig),
     });
     await writeChangeset(
       {
         releases: [{ name: "pkg-a", type: "major" }],
         summary: "a very useful summary for the first change",
       },
-      cwd
+      cwd,
     );
 
-    await pre(cwd, { command: "enter", tag: "next" });
-    await version(cwd, defaultOptions, modifiedDefaultConfig);
-    let packages = (await getPackages(cwd))!;
+    await pre({ cwd, command: "enter", tag: "next" });
+    await version({ cwd });
+    let packages = await getPackages(cwd);
 
     expect(packages.packages.map((x) => x.packageJson)).toEqual([
       {
@@ -2688,9 +3009,9 @@ describe("pre", () => {
         releases: [{ name: "pkg-a", type: "minor" }],
         summary: "a very useful summary for the second change",
       },
-      cwd
+      cwd,
     );
-    await version(cwd, defaultOptions, modifiedDefaultConfig);
+    await version({ cwd });
     packages = (await getPackages(cwd))!;
 
     expect(packages.packages.map((x) => x.packageJson)).toEqual([
@@ -2709,8 +3030,10 @@ describe("pre", () => {
     const cwd = await testdir({
       "package.json": JSON.stringify({
         private: true,
+        name: "root-pkg",
         workspaces: ["packages/*"],
       }),
+      "package-lock.json": "",
       "packages/pkg-a/package.json": JSON.stringify({
         name: "pkg-a",
         version: "1.0.0",
@@ -2722,19 +3045,20 @@ describe("pre", () => {
         name: "pkg-b",
         version: "1.0.0",
       }),
+      ".changeset/config.json": JSON.stringify(modifiedDefaultConfig),
     });
-    await pre(cwd, { command: "enter", tag: "next" });
+    await pre({ cwd, command: "enter", tag: "next" });
 
     await writeChangeset(
       {
         releases: [{ name: "pkg-a", type: "major" }],
         summary: "a very useful summary for the first change",
       },
-      cwd
+      cwd,
     );
 
-    await version(cwd, defaultOptions, modifiedDefaultConfig);
-    let packages = (await getPackages(cwd))!;
+    await version({ cwd });
+    let packages = await getPackages(cwd);
 
     expect(packages.packages.map((x) => x.packageJson)).toEqual([
       {
@@ -2753,9 +3077,9 @@ describe("pre", () => {
         releases: [{ name: "pkg-b", type: "minor" }],
         summary: "a very useful summary for the second change",
       },
-      cwd
+      cwd,
     );
-    await version(cwd, defaultOptions, modifiedDefaultConfig);
+    await version({ cwd });
     packages = (await getPackages(cwd))!;
 
     expect(packages.packages.map((x) => x.packageJson)).toEqual([
@@ -2772,11 +3096,13 @@ describe("pre", () => {
   });
 
   it("should not bump packages through devDependencies", async () => {
-    let cwd = await testdir({
+    const cwd = await testdir({
       "package.json": JSON.stringify({
         private: true,
+        name: "root-pkg",
         workspaces: ["packages/*"],
       }),
+      "package-lock.json": "",
       "packages/pkg-a/package.json": JSON.stringify({
         name: "pkg-a",
         version: "1.0.0",
@@ -2788,18 +3114,19 @@ describe("pre", () => {
         name: "pkg-b",
         version: "1.0.0",
       }),
+      ".changeset/config.json": JSON.stringify(modifiedDefaultConfig),
     });
     await writeChangeset(
       {
         releases: [{ name: "pkg-b", type: "major" }],
         summary: "a very useful summary for the first change",
       },
-      cwd
+      cwd,
     );
 
-    await pre(cwd, { command: "enter", tag: "next" });
-    await version(cwd, defaultOptions, modifiedDefaultConfig);
-    let packages = (await getPackages(cwd))!;
+    await pre({ cwd, command: "enter", tag: "next" });
+    await version({ cwd });
+    const packages = await getPackages(cwd);
 
     expect(packages.packages.map((x) => x.packageJson)).toEqual([
       {
@@ -2817,8 +3144,10 @@ describe("pre", () => {
     const cwd = await testdir({
       "package.json": JSON.stringify({
         private: true,
+        name: "root-pkg",
         workspaces: ["packages/*"],
       }),
+      "package-lock.json": "",
       "packages/pkg-a/package.json": JSON.stringify({
         name: "pkg-a",
         version: "1.0.0",
@@ -2830,13 +3159,17 @@ describe("pre", () => {
         name: "pkg-b",
         version: "1.0.0",
       }),
+      ".changeset/config.json": JSON.stringify({
+        ...modifiedDefaultConfig,
+        ignore: ["pkg-a"],
+      }),
     });
     await writeChangeset(
       {
         releases: [{ name: "pkg-a", type: "major" }],
         summary: "a very useful summary for the first change",
       },
-      cwd
+      cwd,
     );
 
     await writeChangeset(
@@ -2844,15 +3177,12 @@ describe("pre", () => {
         releases: [{ name: "pkg-b", type: "major" }],
         summary: "a very useful summary for the first change",
       },
-      cwd
+      cwd,
     );
 
-    await pre(cwd, { command: "enter", tag: "next" });
-    await version(cwd, defaultOptions, {
-      ...modifiedDefaultConfig,
-      ignore: ["pkg-a"],
-    });
-    let packages = (await getPackages(cwd))!;
+    await pre({ cwd, command: "enter", tag: "next" });
+    await version({ cwd });
+    const packages = await getPackages(cwd);
 
     expect(packages.packages.map((x) => x.packageJson)).toEqual([
       {
@@ -2870,8 +3200,10 @@ describe("pre", () => {
     const cwd = await testdir({
       "package.json": JSON.stringify({
         private: true,
+        name: "root-pkg",
         workspaces: ["packages/*"],
       }),
+      "package-lock.json": "",
       "packages/pkg-a/package.json": JSON.stringify({
         name: "pkg-a",
         version: "1.0.0",
@@ -2883,19 +3215,20 @@ describe("pre", () => {
         name: "pkg-b",
         version: "1.0.0",
       }),
+      ".changeset/config.json": JSON.stringify(modifiedDefaultConfig),
     });
-    await pre(cwd, { command: "enter", tag: "alpha" });
+    await pre({ cwd, command: "enter", tag: "alpha" });
 
     await writeChangeset(
       {
         releases: [{ name: "pkg-b", type: "patch" }],
         summary: "a very useful summary for the change",
       },
-      cwd
+      cwd,
     );
-    await version(cwd, defaultOptions, modifiedDefaultConfig);
+    await version({ cwd });
 
-    let packages = await getPackages(cwd);
+    const packages = await getPackages(cwd);
     expect(packages.packages.map((x) => x.packageJson)).toEqual([
       {
         name: "pkg-a",
@@ -2915,8 +3248,10 @@ describe("pre", () => {
     const cwd = await testdir({
       "package.json": JSON.stringify({
         private: true,
+        name: "root-pkg",
         workspaces: ["packages/*"],
       }),
+      "package-lock.json": "",
       "packages/pkg-a/package.json": JSON.stringify({
         name: "pkg-a",
         version: "1.0.0",
@@ -2928,19 +3263,20 @@ describe("pre", () => {
         name: "pkg-b",
         version: "1.0.0",
       }),
+      ".changeset/config.json": JSON.stringify(modifiedDefaultConfig),
     });
 
-    await pre(cwd, { command: "enter", tag: "alpha" });
+    await pre({ cwd, command: "enter", tag: "alpha" });
 
     await writeChangeset(
       {
         releases: [{ name: "pkg-a", type: "patch" }],
         summary: "a very useful summary for the change",
       },
-      cwd
+      cwd,
     );
 
-    await version(cwd, defaultOptions, modifiedDefaultConfig);
+    await version({ cwd });
 
     expect((await getPackages(cwd)).packages.map((x) => x.packageJson))
       .toMatchInlineSnapshot(`
@@ -2964,10 +3300,10 @@ describe("pre", () => {
         releases: [{ name: "pkg-b", type: "patch" }],
         summary: "a very useful summary for the change",
       },
-      cwd
+      cwd,
     );
 
-    await version(cwd, defaultOptions, modifiedDefaultConfig);
+    await version({ cwd });
 
     expect((await getPackages(cwd)).packages.map((x) => x.packageJson))
       .toMatchInlineSnapshot(`
@@ -2991,8 +3327,10 @@ describe("pre", () => {
     const cwd = await testdir({
       "package.json": JSON.stringify({
         private: true,
+        name: "root-pkg",
         workspaces: ["packages/*"],
       }),
+      "package-lock.json": "",
       "packages/pkg-a/package.json": JSON.stringify({
         name: "pkg-a",
         version: "1.0.0",
@@ -3004,19 +3342,20 @@ describe("pre", () => {
         name: "pkg-b",
         version: "1.0.0",
       }),
+      ".changeset/config.json": JSON.stringify(modifiedDefaultConfig),
     });
 
-    await pre(cwd, { command: "enter", tag: "alpha" });
+    await pre({ cwd, command: "enter", tag: "alpha" });
 
     await writeChangeset(
       {
         releases: [{ name: "pkg-b", type: "patch" }],
         summary: "a very useful summary for the change",
       },
-      cwd
+      cwd,
     );
 
-    await version(cwd, defaultOptions, modifiedDefaultConfig);
+    await version({ cwd });
 
     expect((await getPackages(cwd)).packages.map((x) => x.packageJson))
       .toMatchInlineSnapshot(`
@@ -3040,8 +3379,10 @@ describe("pre", () => {
     const cwd = await testdir({
       "package.json": JSON.stringify({
         private: true,
+        name: "root-pkg",
         workspaces: ["packages/*"],
       }),
+      "package-lock.json": "",
       "packages/pkg-a/package.json": JSON.stringify({
         name: "pkg-a",
         version: "1.0.0",
@@ -3053,19 +3394,20 @@ describe("pre", () => {
         name: "pkg-b",
         version: "1.0.0",
       }),
+      ".changeset/config.json": JSON.stringify(modifiedDefaultConfig),
     });
 
-    await pre(cwd, { command: "enter", tag: "alpha" });
+    await pre({ cwd, command: "enter", tag: "alpha" });
 
     await writeChangeset(
       {
         releases: [{ name: "pkg-b", type: "patch" }],
         summary: "a very useful summary for the change",
       },
-      cwd
+      cwd,
     );
 
-    await version(cwd, defaultOptions, modifiedDefaultConfig);
+    await version({ cwd });
 
     expect((await getPackages(cwd)).packages.map((x) => x.packageJson))
       .toMatchInlineSnapshot(`
@@ -3089,8 +3431,10 @@ describe("pre", () => {
     const cwd = await testdir({
       "package.json": JSON.stringify({
         private: true,
+        name: "root-pkg",
         workspaces: ["packages/*"],
       }),
+      "package-lock.json": "",
       "packages/pkg-a/package.json": JSON.stringify({
         name: "pkg-a",
         version: "1.0.0",
@@ -3102,19 +3446,20 @@ describe("pre", () => {
         name: "pkg-b",
         version: "1.0.0",
       }),
+      ".changeset/config.json": JSON.stringify(modifiedDefaultConfig),
     });
 
-    await pre(cwd, { command: "enter", tag: "alpha" });
+    await pre({ cwd, command: "enter", tag: "alpha" });
 
     await writeChangeset(
       {
         releases: [{ name: "pkg-b", type: "patch" }],
         summary: "a very useful summary for the change",
       },
-      cwd
+      cwd,
     );
 
-    await version(cwd, defaultOptions, modifiedDefaultConfig);
+    await version({ cwd });
 
     expect((await getPackages(cwd)).packages.map((x) => x.packageJson))
       .toMatchInlineSnapshot(`
@@ -3138,8 +3483,10 @@ describe("pre", () => {
     const cwd = await testdir({
       "package.json": JSON.stringify({
         private: true,
+        name: "root-pkg",
         workspaces: ["packages/*"],
       }),
+      "package-lock.json": "",
       "packages/pkg-a/package.json": JSON.stringify({
         name: "pkg-a",
         version: "1.0.0",
@@ -3151,19 +3498,20 @@ describe("pre", () => {
         name: "pkg-b",
         version: "1.0.0",
       }),
+      ".changeset/config.json": JSON.stringify(modifiedDefaultConfig),
     });
 
-    await pre(cwd, { command: "enter", tag: "alpha" });
+    await pre({ cwd, command: "enter", tag: "alpha" });
 
     await writeChangeset(
       {
         releases: [{ name: "pkg-b", type: "patch" }],
         summary: "a very useful summary for the change",
       },
-      cwd
+      cwd,
     );
 
-    await version(cwd, defaultOptions, modifiedDefaultConfig);
+    await version({ cwd });
 
     expect((await getPackages(cwd)).packages.map((x) => x.packageJson))
       .toMatchInlineSnapshot(`
@@ -3187,8 +3535,10 @@ describe("pre", () => {
     const cwd = await testdir({
       "package.json": JSON.stringify({
         private: true,
+        name: "root-pkg",
         workspaces: ["packages/*"],
       }),
+      "yarn.lock": "",
       "packages/pkg-a/package.json": JSON.stringify({
         name: "pkg-a",
         private: true,
@@ -3198,17 +3548,18 @@ describe("pre", () => {
         name: "pkg-b",
         version: "1.0.0",
       }),
+      ".changeset/config.json": JSON.stringify(modifiedDefaultConfig),
     });
-    await pre(cwd, { command: "enter", tag: "next" });
+    await pre({ cwd, command: "enter", tag: "next" });
     await writeChangeset(
       {
         releases: [{ name: "pkg-b", type: "patch" }],
         summary: "a very useful summary for the first change",
       },
-      cwd
+      cwd,
     );
-    await version(cwd, defaultOptions, modifiedDefaultConfig);
-    let packages = (await getPackages(cwd))!;
+    await version({ cwd });
+    const packages = await getPackages(cwd);
     expect(packages.packages.map((x) => x.packageJson)).toEqual([
       {
         name: "pkg-a",
@@ -3225,30 +3576,33 @@ describe("pre", () => {
     const cwd = await testdir({
       "package.json": JSON.stringify({
         private: true,
+        name: "root-pkg",
         workspaces: ["packages/*"],
       }),
+      "yarn.lock": "",
       "packages/pkg-a/package.json": JSON.stringify({
         name: "pkg-a",
         private: true,
         version: "1.0.0",
       }),
+      ".changeset/config.json": JSON.stringify({
+        ...modifiedDefaultConfig,
+        privatePackages: {
+          tag: false,
+          version: true,
+        },
+      }),
     });
-    await pre(cwd, { command: "enter", tag: "next" });
+    await pre({ cwd, command: "enter", tag: "next" });
     await writeChangeset(
       {
         releases: [{ name: "pkg-a", type: "patch" }],
         summary: "a very useful summary for the first change",
       },
-      cwd
+      cwd,
     );
-    await version(cwd, defaultOptions, {
-      ...modifiedDefaultConfig,
-      privatePackages: {
-        tag: false,
-        version: true,
-      },
-    });
-    let packages = (await getPackages(cwd))!;
+    await version({ cwd });
+    const packages = await getPackages(cwd);
     expect(packages.packages.map((x) => x.packageJson)).toEqual([
       {
         name: "pkg-a",
@@ -3260,7 +3614,7 @@ describe("pre", () => {
 
   describe("linked", () => {
     it("should work with linked", async () => {
-      let linkedConfig = {
+      const linkedConfig = {
         ...modifiedDefaultConfig,
         linked: [["pkg-a", "pkg-b"]],
       };
@@ -3269,6 +3623,7 @@ describe("pre", () => {
           private: true,
           workspaces: ["packages/*"],
         }),
+        "package-lock.json": "",
         "packages/pkg-a/package.json": JSON.stringify({
           name: "pkg-a",
           version: "1.0.0",
@@ -3280,16 +3635,17 @@ describe("pre", () => {
           name: "pkg-b",
           version: "1.0.0",
         }),
+        ".changeset/config.json": JSON.stringify(linkedConfig),
       });
       await writeChangeset(
         {
           releases: [{ name: "pkg-a", type: "minor" }],
           summary: "a very useful summary",
         },
-        cwd
+        cwd,
       );
-      await version(cwd, defaultOptions, linkedConfig);
-      let packages = (await getPackages(cwd))!;
+      await version({ cwd });
+      let packages = await getPackages(cwd);
 
       expect(packages.packages.map((x) => x.packageJson)).toEqual([
         {
@@ -3303,15 +3659,15 @@ describe("pre", () => {
         },
       ]);
 
-      await pre(cwd, { command: "enter", tag: "next" });
+      await pre({ cwd, command: "enter", tag: "next" });
       await writeChangeset(
         {
           releases: [{ name: "pkg-b", type: "patch" }],
           summary: "a very useful summary",
         },
-        cwd
+        cwd,
       );
-      await version(cwd, defaultOptions, linkedConfig);
+      await version({ cwd });
       packages = (await getPackages(cwd))!;
 
       expect(packages.packages.map((x) => x.packageJson)).toEqual([
@@ -3330,9 +3686,9 @@ describe("pre", () => {
           releases: [{ name: "pkg-a", type: "patch" }],
           summary: "a very useful summary",
         },
-        cwd
+        cwd,
       );
-      await version(cwd, defaultOptions, linkedConfig);
+      await version({ cwd });
       packages = (await getPackages(cwd))!;
       expect(packages.packages.map((x) => x.packageJson)).toEqual([
         {
@@ -3350,9 +3706,9 @@ describe("pre", () => {
           releases: [{ name: "pkg-a", type: "patch" }],
           summary: "a very useful summary",
         },
-        cwd
+        cwd,
       );
-      await version(cwd, defaultOptions, linkedConfig);
+      await version({ cwd });
       packages = (await getPackages(cwd))!;
       expect(packages.packages.map((x) => x.packageJson)).toEqual([
         {
@@ -3368,15 +3724,16 @@ describe("pre", () => {
     });
 
     it("should use the highest bump type between all prereleases for a linked package when versioning a dependent package", async () => {
-      let linkedConfig = {
+      const linkedConfig = {
         ...modifiedDefaultConfig,
         linked: [["pkg-a", "pkg-b"]],
       };
-      let cwd = await testdir({
+      const cwd = await testdir({
         "package.json": JSON.stringify({
           private: true,
           workspaces: ["packages/*"],
         }),
+        "package-lock.json": "",
         "packages/pkg-a/package.json": JSON.stringify({
           name: "pkg-a",
           version: "1.0.0",
@@ -3392,17 +3749,18 @@ describe("pre", () => {
           name: "pkg-c",
           version: "0.1.0",
         }),
+        ".changeset/config.json": JSON.stringify(linkedConfig),
       });
-      await pre(cwd, { command: "enter", tag: "next" });
+      await pre({ cwd, command: "enter", tag: "next" });
       await writeChangeset(
         {
           releases: [{ name: "pkg-a", type: "minor" }],
           summary: "a very useful summary",
         },
-        cwd
+        cwd,
       );
-      await version(cwd, defaultOptions, linkedConfig);
-      let packages = (await getPackages(cwd))!;
+      await version({ cwd });
+      let packages = await getPackages(cwd);
 
       expect(packages.packages.map((x) => x.packageJson)).toEqual([
         {
@@ -3425,9 +3783,9 @@ describe("pre", () => {
           releases: [{ name: "pkg-c", type: "patch" }],
           summary: "a very useful summary",
         },
-        cwd
+        cwd,
       );
-      await version(cwd, defaultOptions, linkedConfig);
+      await version({ cwd });
       packages = (await getPackages(cwd))!;
 
       expect(packages.packages.map((x) => x.packageJson)).toEqual([
@@ -3447,15 +3805,16 @@ describe("pre", () => {
       ]);
     });
     it("should not bump a linked package if its linked devDep gets released", async () => {
-      let linkedConfig = {
+      const linkedConfig = {
         ...modifiedDefaultConfig,
         linked: [["pkg-a", "pkg-b"]],
       };
-      let cwd = await testdir({
+      const cwd = await testdir({
         "package.json": JSON.stringify({
           private: true,
           workspaces: ["packages/*"],
         }),
+        "package-lock.json": "",
         "packages/pkg-a/package.json": JSON.stringify({
           name: "pkg-a",
           version: "1.0.0",
@@ -3467,16 +3826,17 @@ describe("pre", () => {
           name: "pkg-b",
           version: "1.0.0",
         }),
+        ".changeset/config.json": JSON.stringify(linkedConfig),
       });
       await writeChangeset(
         {
           releases: [{ name: "pkg-b", type: "patch" }],
           summary: "a very useful summary",
         },
-        cwd
+        cwd,
       );
-      await version(cwd, defaultOptions, linkedConfig);
-      let packages = (await getPackages(cwd))!;
+      await version({ cwd });
+      const packages = await getPackages(cwd);
 
       expect(packages.packages.map((x) => x.packageJson)).toEqual([
         {
@@ -3494,14 +3854,14 @@ describe("pre", () => {
 });
 
 describe("with privatePackages", () => {
-  silenceLogsInBlock();
-
   it("should skip private packages", async () => {
     const cwd = await testdir({
       "package.json": JSON.stringify({
         private: true,
+        name: "root-pkg",
         workspaces: ["packages/*"],
       }),
+      "package-lock.json": "",
       "packages/pkg-a/package.json": JSON.stringify({
         name: "pkg-a",
         version: "1.0.0",
@@ -3520,17 +3880,18 @@ describe("with privatePackages", () => {
 
 Nice simple summary, much wow
 `,
+      ".changeset/config.json": JSON.stringify({
+        ...modifiedDefaultConfig,
+        privatePackages: {
+          version: false,
+          tag: false,
+        },
+      }),
     });
 
-    await version(cwd, defaultOptions, {
-      ...modifiedDefaultConfig,
-      privatePackages: {
-        version: false,
-        tag: false,
-      },
-    });
+    await version({ cwd });
 
-    let packages = await getPackages(cwd);
+    const packages = await getPackages(cwd);
     expect(packages.packages.map((x) => x.packageJson)).toEqual([
       {
         name: "pkg-a",
@@ -3545,5 +3906,228 @@ Nice simple summary, much wow
         version: "1.1.0",
       },
     ]);
+  });
+
+  it("should update dependencies in a private package without a version field", async () => {
+    const cwd = await testdir({
+      "package.json": JSON.stringify({
+        private: true,
+        name: "root-pkg",
+        workspaces: ["packages/*"],
+      }),
+      "package-lock.json": "",
+      "packages/pkg-a/package.json": JSON.stringify({
+        name: "pkg-a",
+        private: true,
+        dependencies: {
+          "pkg-b": "1.0.0",
+        },
+      }),
+      "packages/pkg-b/package.json": JSON.stringify({
+        name: "pkg-b",
+        version: "1.0.0",
+      }),
+      ".changeset/config.json": JSON.stringify({
+        ...modifiedDefaultConfig,
+        privatePackages: {
+          version: false,
+          tag: false,
+        },
+      }),
+    });
+
+    await writeChangeset(
+      {
+        releases: [{ name: "pkg-b", type: "patch" }],
+        summary: "a very useful summary",
+      },
+      cwd,
+    );
+    await version({ cwd });
+
+    const packages = await getPackages(cwd);
+    expect(packages.packages.map((x) => x.packageJson)).toEqual([
+      {
+        name: "pkg-a",
+        private: true,
+        dependencies: {
+          "pkg-b": "1.0.1",
+        },
+      },
+      {
+        name: "pkg-b",
+        version: "1.0.1",
+      },
+    ]);
+  });
+
+  it("should not throw if dependents of unversioned private packages are not explicitly listed by the ignore flag", async () => {
+    const cwd = await testdir({
+      "package.json": JSON.stringify({
+        private: true,
+        workspaces: ["packages/*"],
+      }),
+      "package-lock.json": "",
+      "packages/pkg-a/package.json": JSON.stringify({
+        name: "pkg-a",
+        version: "1.0.0",
+        private: true,
+        dependencies: {
+          "pkg-b": "1.0.0",
+        },
+      }),
+      "packages/pkg-b/package.json": JSON.stringify({
+        name: "pkg-b",
+        version: "1.0.0",
+      }),
+      ".changeset/config.json": JSON.stringify({
+        privatePackages: {
+          tag: false,
+          version: false,
+        },
+      }),
+    });
+    try {
+      await version({ cwd, ignore: ["pkg-b"] });
+    } catch {
+      // ignore the error. We just want to validate the error message
+    }
+
+    expect(mockedLogger.error).not.toHaveBeenCalled();
+  });
+
+  it("should not throw on a dev dependent on an unversioned private package", async () => {
+    const cwd = await testdir({
+      "package.json": JSON.stringify({
+        private: true,
+        workspaces: ["packages/*"],
+      }),
+      "package-lock.json": "",
+      "packages/pkg-a/package.json": JSON.stringify({
+        name: "pkg-a",
+        version: "1.0.0",
+        devDependencies: {
+          "pkg-b": "1.0.0",
+        },
+      }),
+      "packages/pkg-b/package.json": JSON.stringify({
+        name: "pkg-b",
+        version: "1.0.0",
+        private: true,
+      }),
+      ".changeset/config.json": JSON.stringify({
+        privatePackages: {
+          tag: false,
+          version: false,
+        },
+      }),
+    });
+    try {
+      await version({ cwd });
+    } catch {
+      // ignore the error. We just want to validate the error message
+    }
+
+    expect(mockedLogger.error).not.toHaveBeenCalled();
+  });
+
+  it("should not throw if a versioned private package depends on an ignored package", async () => {
+    const cwd = await testdir({
+      "package.json": JSON.stringify({
+        private: true,
+        workspaces: ["packages/*"],
+      }),
+      "yarn.lock": "",
+      "packages/pkg-a/package.json": JSON.stringify({
+        name: "pkg-a",
+        version: "1.0.0",
+        private: true,
+        dependencies: {
+          "pkg-b": "1.0.0",
+        },
+      }),
+      "packages/pkg-b/package.json": JSON.stringify({
+        name: "pkg-b",
+        version: "1.0.0",
+        private: true,
+      }),
+      ".changeset/changesets-are-beautiful.md": `---
+"pkg-a": minor
+---
+
+Nice simple summary, much wow
+`,
+      ".changeset/config.json": JSON.stringify({}),
+    });
+
+    await version({ cwd, ignore: ["pkg-b"] });
+
+    expect(mockedLogger.error).not.toHaveBeenCalled();
+  });
+
+  it("should not throw if a package only has a devDependency on an ignored package", async () => {
+    const cwd = await testdir({
+      "package.json": JSON.stringify({
+        private: true,
+        workspaces: ["packages/*"],
+      }),
+      "yarn.lock": "",
+      "packages/pkg-a/package.json": JSON.stringify({
+        name: "pkg-a",
+        version: "1.0.0",
+        devDependencies: {
+          "pkg-b": "1.0.0",
+        },
+      }),
+      "packages/pkg-b/package.json": JSON.stringify({
+        name: "pkg-b",
+        version: "1.0.0",
+      }),
+      ".changeset/changesets-are-beautiful.md": `---
+"pkg-a": minor
+---
+
+Nice simple summary, much wow
+`,
+      ".changeset/config.json": JSON.stringify({}),
+    });
+
+    await version({ cwd, ignore: ["pkg-b"] });
+
+    expect(mockedLogger.error).not.toHaveBeenCalled();
+  });
+});
+
+it("should resolve from root dir when invoked inside a workspace", async () => {
+  const cwd = await testdir({
+    "package.json": JSON.stringify({
+      private: true,
+      workspaces: ["packages/*"],
+    }),
+    "package-lock.json": "",
+    "packages/pkg-a/package.json": JSON.stringify({
+      name: "pkg-a",
+      version: "1.0.0",
+      dependencies: {
+        "pkg-b": "1.0.0",
+      },
+    }),
+    "packages/pkg-b/package.json": JSON.stringify({
+      name: "pkg-b",
+      version: "1.0.0",
+    }),
+    ".changeset/config.json": JSON.stringify(modifiedDefaultConfig),
+    ".changeset/foo.md": '---\n"pkg-b": minor\n---\nchanges...',
+  });
+
+  await version({ cwd: path.join(cwd, "packages", "pkg-a") });
+
+  expect(await getPkgJSON("pkg-a", cwd)).toMatchObject({
+    name: "pkg-a",
+    version: "1.0.1",
+  });
+  expect(await getPkgJSON("pkg-b", cwd)).toMatchObject({
+    name: "pkg-b",
+    version: "1.1.0",
   });
 });

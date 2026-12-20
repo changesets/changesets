@@ -1,23 +1,10 @@
-interface PromiseWithResolvers<T> {
-  promise: Promise<T>;
-  resolve: (value: T | PromiseLike<T>) => void;
-  reject: (reason?: any) => void;
+import { promiseTry } from "../ponyfills/promise-try.ts";
+
+export interface PromiseQueue {
+  add: <T>(fn: () => Promise<T>) => Promise<T>;
 }
 
-function withResolvers<T>(): PromiseWithResolvers<T> {
-  const rv = {} as PromiseWithResolvers<T>;
-  rv.promise = new Promise<T>((resolve, reject) => {
-    rv.resolve = resolve;
-    rv.reject = reject;
-  });
-  return rv;
-}
-
-function promiseTry<T>(fn: () => Promise<T>): Promise<T> {
-  return new Promise<T>((resolve) => resolve(fn()));
-}
-
-export function createPromiseQueue(concurrency: number) {
+export function createPromiseQueue(concurrency: number): PromiseQueue {
   const jobs: Array<{
     fn: () => Promise<unknown>;
     resolve: PromiseWithResolvers<unknown>["resolve"];
@@ -49,13 +36,13 @@ export function createPromiseQueue(concurrency: number) {
         active--;
         job.reject(error);
         run();
-      }
+      },
     );
   }
 
   return {
     add: <T>(fn: () => Promise<T>): Promise<T> => {
-      const { promise, resolve, reject } = withResolvers();
+      const { promise, resolve, reject } = Promise.withResolvers<unknown>();
       jobs.push({
         fn,
         resolve,
@@ -63,10 +50,6 @@ export function createPromiseQueue(concurrency: number) {
       });
       run();
       return promise as Promise<T>;
-    },
-    setConcurrency: (newConcurrency: number) => {
-      concurrency = newConcurrency;
-      run();
     },
   };
 }

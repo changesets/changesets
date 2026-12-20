@@ -2,10 +2,8 @@
 "@changesets/cli": minor
 ---
 
-Use root-style git tags (v1.0.0) when all packages in a monorepo belong to a single fixed group
+Use version-only git tags (`v1.0.0`) when all packages in a monorepo belong to a single fixed group
 
-When all packages in a workspace are configured as a single fixed group (e.g., `fixed: [["pkg-a", "pkg-b"]]` where pkg-a and pkg-b are all the packages), the CLI will now create a single root-style tag (`v1.0.0`) instead of individual package tags (`pkg-a@1.0.0`, `pkg-b@1.0.0`).
+When every package in a workspace is in one fixed group (e.g. `fixed: [["pkg-a", "pkg-b"]]` where `pkg-a` and `pkg-b` are all the packages), `changeset publish` and `changeset git-tag` now create a single `v1.0.0` tag instead of one tag per package (`pkg-a@1.0.0`, `pkg-b@1.0.0`). This matches how fixed packages are versioned, as a single unit, and the tag format of single-package repositories.
 
-This change aligns the tagging behavior with how fixed packages are versioned - as a single unit - and matches the tag format used by single-package repositories.
-
-**Note:** Monorepos with multiple fixed groups or mixed fixed/non-fixed packages will continue using package-style tags as before.
+Monorepos with multiple fixed groups, or a mix of fixed and non-fixed packages, keep using per-package tags.

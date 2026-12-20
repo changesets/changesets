@@ -1,8 +1,6 @@
 {
-  "changelog": [
-    "@changesets/changelog-github",
-    { "repo": "changesets/changesets" }
-  ],
+  "$schema": "../packages/config/schema.json",
+  "changelog": "@changesets/changelog-github",
   "baseBranch": "main",
   "commit": false,
   "access": "public",

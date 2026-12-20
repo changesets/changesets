@@ -1,19 +1,22 @@
-import { enterPre, exitPre, readPreState } from "./index";
-import * as fs from "fs-extra";
-import path from "path";
+import fs from "node:fs/promises";
+import path from "node:path";
 import {
   PreEnterButInPreModeError,
   PreExitButNotInPreModeError,
 } from "@changesets/errors";
 import { testdir } from "@changesets/test-utils";
+import { describe, expect, it, test } from "vitest";
+import { enterPre, exitPre, readPreState } from "./index.ts";
 
 describe("enterPre", () => {
   it("should enter", async () => {
     const cwd = await testdir({
       "package.json": JSON.stringify({
         private: true,
+        name: "root-pkg",
         workspaces: ["packages/*"],
       }),
+      "package-lock.json": "",
       "packages/pkg-a/package.json": JSON.stringify({
         name: "pkg-a",
         version: "1.0.0",
@@ -28,14 +31,12 @@ describe("enterPre", () => {
     });
     await enterPre(cwd, "next");
 
-    expect(await fs.readJson(path.join(cwd, ".changeset", "pre.json")))
-      .toMatchInlineSnapshot(`
+    expect(
+      JSON.parse(
+        await fs.readFile(path.join(cwd, ".changeset", "pre.json"), "utf8"),
+      ),
+    ).toMatchInlineSnapshot(`
       {
-        "changesets": [],
-        "initialVersions": {
-          "pkg-a": "1.0.0",
-          "pkg-b": "1.0.0",
-        },
         "mode": "pre",
         "tag": "next",
       }
@@ -45,8 +46,10 @@ describe("enterPre", () => {
     const cwd = await testdir({
       "package.json": JSON.stringify({
         private: true,
+        name: "root-pkg",
         workspaces: ["packages/*"],
       }),
+      "package-lock.json": "",
       "packages/pkg-a/package.json": JSON.stringify({
         name: "pkg-a",
         version: "1.0.0",
@@ -59,25 +62,22 @@ describe("enterPre", () => {
         version: "1.0.0",
       }),
       ".changeset/pre.json": JSON.stringify({
-        changesets: [],
-        initialVersions: {
-          "pkg-a": "1.0.0",
-          "pkg-b": "1.0.0",
-        },
         mode: "pre",
         tag: "next",
       }),
     });
     await expect(enterPre(cwd, "some-tag")).rejects.toBeInstanceOf(
-      PreEnterButInPreModeError
+      PreEnterButInPreModeError,
     );
   });
   it("should enter if already exited pre mode", async () => {
     const cwd = await testdir({
       "package.json": JSON.stringify({
         private: true,
+        name: "root-pkg",
         workspaces: ["packages/*"],
       }),
+      "package-lock.json": "",
       "packages/pkg-a/package.json": JSON.stringify({
         name: "pkg-a",
         version: "1.0.0",
@@ -90,26 +90,17 @@ describe("enterPre", () => {
         version: "1.0.0",
       }),
       ".changeset/pre.json": JSON.stringify({
-        changesets: ["slimy-dingos-whisper"],
-        initialVersions: {
-          "pkg-a": "1.0.0",
-          "pkg-b": "1.0.0",
-        },
         mode: "exit",
         tag: "beta",
       }),
     });
     await enterPre(cwd, "next");
-    expect(await fs.readJson(path.join(cwd, ".changeset", "pre.json")))
-      .toMatchInlineSnapshot(`
+    expect(
+      JSON.parse(
+        await fs.readFile(path.join(cwd, ".changeset", "pre.json"), "utf8"),
+      ),
+    ).toMatchInlineSnapshot(`
       {
-        "changesets": [
-          "slimy-dingos-whisper",
-        ],
-        "initialVersions": {
-          "pkg-a": "1.0.0",
-          "pkg-b": "1.0.0",
-        },
         "mode": "pre",
         "tag": "next",
       }
@@ -122,8 +113,10 @@ describe("exitPre", () => {
     const cwd = await testdir({
       "package.json": JSON.stringify({
         private: true,
+        name: "root-pkg",
         workspaces: ["packages/*"],
       }),
+      "package-lock.json": "",
       "packages/pkg-a/package.json": JSON.stringify({
         name: "pkg-a",
         version: "1.0.0",
@@ -136,25 +129,18 @@ describe("exitPre", () => {
         version: "1.0.0",
       }),
       ".changeset/pre.json": JSON.stringify({
-        changesets: [],
-        initialVersions: {
-          "pkg-a": "1.0.0",
-          "pkg-b": "1.0.0",
-        },
         mode: "pre",
         tag: "next",
       }),
     });
     await exitPre(cwd);
 
-    expect(await fs.readJson(path.join(cwd, ".changeset", "pre.json")))
-      .toMatchInlineSnapshot(`
+    expect(
+      JSON.parse(
+        await fs.readFile(path.join(cwd, ".changeset", "pre.json"), "utf8"),
+      ),
+    ).toMatchInlineSnapshot(`
       {
-        "changesets": [],
-        "initialVersions": {
-          "pkg-a": "1.0.0",
-          "pkg-b": "1.0.0",
-        },
         "mode": "exit",
         "tag": "next",
       }
@@ -164,8 +150,10 @@ describe("exitPre", () => {
     const cwd = await testdir({
       "package.json": JSON.stringify({
         private: true,
+        name: "root-pkg",
         workspaces: ["packages/*"],
       }),
+      "package-lock.json": "",
       "packages/pkg-a/package.json": JSON.stringify({
         name: "pkg-a",
         version: "1.0.0",
@@ -180,7 +168,7 @@ describe("exitPre", () => {
       ".changeset/config.json": JSON.stringify({}),
     });
     await expect(exitPre(cwd)).rejects.toBeInstanceOf(
-      PreExitButNotInPreModeError
+      PreExitButNotInPreModeError,
     );
   });
 });
@@ -203,22 +191,12 @@ test("readPreState reads the pre state", async () => {
       version: "1.0.0",
     }),
     ".changeset/pre.json": JSON.stringify({
-      changesets: [],
-      initialVersions: {
-        "pkg-a": "1.0.0",
-        "pkg-b": "1.0.0",
-      },
       mode: "pre",
       tag: "next",
     }),
   });
   expect(await readPreState(cwd)).toMatchInlineSnapshot(`
     {
-      "changesets": [],
-      "initialVersions": {
-        "pkg-a": "1.0.0",
-        "pkg-b": "1.0.0",
-      },
       "mode": "pre",
       "tag": "next",
     }

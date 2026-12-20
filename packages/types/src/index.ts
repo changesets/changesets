@@ -1,38 +1,70 @@
-// NB: Bolt check uses a different dependnecy set to every other package.
-// You need think before you use this.
-const DEPENDENCY_TYPES = [
-  "dependencies",
-  "devDependencies",
-  "peerDependencies",
-  "optionalDependencies",
-] as const;
+type MaybePromise<T> = T | Promise<T>;
 
 export type VersionType = "major" | "minor" | "patch" | "none";
 
-export type DependencyType = typeof DEPENDENCY_TYPES[number];
+// NB: Bolt check uses a different dependency set to every other package.
+// You need think before you use this.
+export type DependencyType =
+  | "dependencies"
+  | "devDependencies"
+  | "peerDependencies"
+  | "optionalDependencies";
 
 export type AccessType = "public" | "restricted";
 
 export type Release = { name: string; type: VersionType };
 
-// This is a release that has been modified to include all relevant information
-// about releasing - it is calculated and doesn't make sense as an artefact
-export type ComprehensiveRelease = {
+interface ComprehensiveReleaseBase {
   name: string;
-  type: VersionType;
+  type: "major" | "minor" | "patch" | "none";
+  changesets: string[];
+  oldVersion: string | undefined;
+  newVersion: string | undefined;
+}
+
+interface ComprehensiveMajorRelease extends ComprehensiveReleaseBase {
+  type: "major";
   oldVersion: string;
   newVersion: string;
-  changesets: string[];
-};
+}
 
-export type Changeset = {
+interface ComprehensiveMinorRelease extends ComprehensiveReleaseBase {
+  type: "minor";
+  oldVersion: string;
+  newVersion: string;
+}
+
+interface ComprehensivePatchRelease extends ComprehensiveReleaseBase {
+  type: "patch";
+  oldVersion: string;
+  newVersion: string;
+}
+
+interface ComprehensiveNoneRelease extends ComprehensiveReleaseBase {
+  type: "none";
+  // Unversioned private packages only enter a release plan to have their dependencies updated.
+  oldVersion: string | undefined;
+  newVersion: string | undefined;
+}
+
+// This is a release that has been modified to include all relevant information
+// about releasing - it is calculated and doesn't make sense as an artefact
+export type ComprehensiveRelease =
+  | ComprehensiveMajorRelease
+  | ComprehensiveMinorRelease
+  | ComprehensivePatchRelease
+  | ComprehensiveNoneRelease;
+
+export type ChangesetMeta = Record<string, unknown>;
+
+export type NewChangeset = {
+  id: string;
   summary: string;
   releases: Array<Release>;
+  metadata?: ChangesetMeta;
 };
 
-export type NewChangeset = Changeset & {
-  id: string;
-};
+export type Changeset = Omit<NewChangeset, "id">;
 
 export type ReleasePlan = {
   changesets: NewChangeset[];
@@ -68,26 +100,28 @@ export interface PrivatePackages {
 }
 
 export type Config = {
-  changelog: false | readonly [string, any];
-  commit: false | readonly [string, any];
+  changelog: false | readonly [string, null | Record<string, unknown>];
+  commit: false | readonly [string, null | Record<string, unknown>];
   fixed: Fixed;
   linked: Linked;
   access: AccessType;
   baseBranch: string;
   changedFilePatterns: readonly string[];
-  /** When false, Changesets won't format with Prettier */
-  prettier: boolean;
+  /**
+   * The formatter to use to format changesets and changelogs. Set `false` to disable formatting.
+   * The default value of `"auto"` will auto-detect the formatter based on the project's configuration files.
+   */
+  format: "auto" | "prettier" | "oxfmt" | "deno" | "biome" | "dprint" | false;
   /** Features enabled for Private packages */
   privatePackages: PrivatePackages;
+  /** Stage packages for approval instead of publishing them immediately. */
+  stagedPublishing?: boolean;
   /** The minimum bump type to trigger automatic update of internal dependencies that are part of the same release */
   updateInternalDependencies: "patch" | "minor";
   ignore: ReadonlyArray<string>;
   /** This is supposed to be used with pnpm's `link-workspace-packages: false` and Berry's `enableTransparentWorkspaces: false` */
   bumpVersionsWithWorkspaceProtocolOnly?: boolean;
-  ___experimentalUnsafeOptions_WILL_CHANGE_IN_PATCH: Omit<
-    Required<ExperimentalOptions>,
-    "useCalculatedVersionForSnapshots"
-  >;
+  ___experimentalUnsafeOptions_WILL_CHANGE_IN_PATCH: Required<ExperimentalOptions>;
   snapshot: {
     useCalculatedVersion: boolean;
     prereleaseTemplate: string | null;
@@ -95,21 +129,26 @@ export type Config = {
 };
 
 export type WrittenConfig = {
-  changelog?: false | readonly [string, any] | string;
-  commit?: boolean | readonly [string, any] | string;
+  changelog?:
+    | false
+    | readonly [string, null | Record<string, unknown>]
+    | string;
+  commit?: boolean | readonly [string, null | Record<string, unknown>] | string;
   fixed?: Fixed;
   linked?: Linked;
   access?: AccessType;
   baseBranch?: string;
   changedFilePatterns?: readonly string[];
-  prettier?: boolean;
+  format?: "auto" | "prettier" | "oxfmt" | "deno" | "biome" | "dprint" | false;
   /** Opt in to tracking non-npm / private packages */
   privatePackages?:
-    | false
+    | boolean
     | {
         version?: boolean;
         tag?: boolean;
       };
+  /** Stage packages for approval instead of publishing them immediately. */
+  stagedPublishing?: boolean;
   /** The minimum bump type to trigger automatic update of internal dependencies that are part of the same release */
   updateInternalDependencies?: "patch" | "minor";
   ignore?: ReadonlyArray<string>;
@@ -124,8 +163,6 @@ export type WrittenConfig = {
 export type ExperimentalOptions = {
   onlyUpdatePeerDependentsWhenOutOfRange?: boolean;
   updateInternalDependents?: "always" | "out-of-range";
-  /** @deprecated Since snapshot feature is now stable, you should migrate to use "snapshot.useCalculatedVersion". */
-  useCalculatedVersionForSnapshots?: boolean;
 };
 
 export type NewChangesetWithCommit = NewChangeset & { commit?: string };
@@ -138,14 +175,14 @@ export type ModCompWithPackage = ComprehensiveRelease & {
 export type GetReleaseLine = (
   changeset: NewChangesetWithCommit,
   type: VersionType,
-  changelogOpts: null | Record<string, any>
-) => Promise<string>;
+  changelogOpts: null | Record<string, unknown>,
+) => MaybePromise<string>;
 
 export type GetDependencyReleaseLine = (
   changesets: NewChangesetWithCommit[],
   dependenciesUpdated: ModCompWithPackage[],
-  changelogOpts: any
-) => Promise<string>;
+  changelogOpts: null | Record<string, unknown>,
+) => MaybePromise<string>;
 
 export type ChangelogFunctions = {
   getReleaseLine: GetReleaseLine;
@@ -154,13 +191,13 @@ export type ChangelogFunctions = {
 
 export type GetAddMessage = (
   changeset: Changeset,
-  commitOptions: any
-) => Promise<string>;
+  commitOpts: null | Record<string, unknown>,
+) => MaybePromise<string>;
 
 export type GetVersionMessage = (
   releasePlan: ReleasePlan,
-  commitOptions: any
-) => Promise<string>;
+  commitOpts: null | Record<string, unknown>,
+) => MaybePromise<string>;
 
 export type CommitFunctions = {
   getAddMessage?: GetAddMessage;
@@ -170,8 +207,18 @@ export type CommitFunctions = {
 export type PreState = {
   mode: "pre" | "exit";
   tag: string;
-  initialVersions: {
-    [pkgName: string]: string;
-  };
-  changesets: string[];
 };
+
+export interface Package {
+  dir: string;
+  packageJson: PackageJSON;
+}
+
+export interface Packages {
+  rootDir: string;
+  rootPackage?: Package;
+  packages: Array<Package>;
+  tool: {
+    type: "yarn" | "pnpm" | "lerna" | "bolt" | "root" | (string & {});
+  };
+}

@@ -1,0 +1,9 @@
+{
+  "$schema": "../../node_modules/oxlint/configuration_schema.json",
+  "extends": ["../../.oxlintrc.jsonc"],
+  "env": { "node": true },
+  "rules": {
+    "no-await-in-loop": "off",
+    "vitest/no-conditional-tests": "off",
+  },
+}

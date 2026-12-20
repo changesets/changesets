@@ -1,25 +1,25 @@
-import fixturez from "fixturez";
-import spawn from "spawndamnit";
-import path from "path";
-import fs from "fs-extra";
+import type fs from "node:fs";
+import fsp from "node:fs/promises";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { createFixture, type FileTree } from "fs-fixture";
+import { exec } from "tinyexec";
+import { afterEach, beforeEach, onTestFinished, vi } from "vitest";
 
-/**
- * Reason for eslint disable import/no-commonjs
- * Technically reassigning imports is not allowed and
- * Rollup errors at compile time on this(but the Babel
- * transform that's running in jest makes it work there),
- * making this a require should be fine.
- */
-// eslint-disable-next-line import/no-commonjs
-const logger = require("@changesets/logger");
+vi.mock("@clack/prompts", async (importOriginal) => {
+  return {
+    ...(await importOriginal()),
+    note: vi.fn(),
+    log: {
+      info: vi.fn(),
+      success: vi.fn(),
+      warn: vi.fn(),
+      error: vi.fn(),
+    },
+  };
+});
 
 const createLogSilencer = () => {
-  const originalLoggerError = logger.error;
-  const originalLoggerInfo = logger.info;
-  const originalLoggerLog = logger.log;
-  const originalLoggerWarn = logger.warn;
-  const originalLoggerSuccess = logger.success;
-
   const originalConsoleError = console.error;
   const originalConsoleInfo = console.info;
   const originalConsoleLog = console.log;
@@ -30,27 +30,15 @@ const createLogSilencer = () => {
 
   return {
     setup() {
-      logger.error = jest.fn();
-      logger.info = jest.fn();
-      logger.log = jest.fn();
-      logger.warn = jest.fn();
-      logger.success = jest.fn();
+      console.error = vi.fn();
+      console.info = vi.fn();
+      console.log = vi.fn();
+      console.warn = vi.fn();
 
-      console.error = jest.fn();
-      console.info = jest.fn();
-      console.log = jest.fn();
-      console.warn = jest.fn();
-
-      process.stdout.write = jest.fn();
-      process.stderr.write = jest.fn();
+      process.stdout.write = vi.fn();
+      process.stderr.write = vi.fn();
 
       return () => {
-        logger.error = originalLoggerError;
-        logger.info = originalLoggerInfo;
-        logger.log = originalLoggerLog;
-        logger.warn = originalLoggerWarn;
-        logger.success = originalLoggerSuccess;
-
         console.error = originalConsoleError;
         console.info = originalConsoleInfo;
         console.log = originalConsoleLog;
@@ -87,49 +75,119 @@ export const temporarilySilenceLogs =
     }
   };
 
-let f = fixturez(__dirname);
+export type Fixture = FileTree;
 
-export interface Fixture extends Record<string, string> {}
-
-export async function testdir(dir: Fixture) {
-  const temp = f.temp();
-  await Promise.all(
-    Object.keys(dir).map(async (filename) => {
-      const fullPath = path.join(temp, filename);
-      await fs.outputFile(fullPath, dir[filename]);
-    })
+export function stubIsTTY(value: boolean) {
+  const originalDescriptor = Object.getOwnPropertyDescriptor(
+    process.stdin,
+    "isTTY",
   );
-  return temp;
+  Object.defineProperty(process.stdin, "isTTY", {
+    configurable: true,
+    ...originalDescriptor,
+    value,
+  });
+  return {
+    [Symbol.dispose]() {
+      if (originalDescriptor) {
+        Object.defineProperty(process.stdin, "isTTY", originalDescriptor);
+      } else {
+        Reflect.deleteProperty(process.stdin, "isTTY");
+      }
+    },
+  };
 }
 
-export const tempdir = f.temp;
+export async function testdir(dir?: Fixture) {
+  const fixture = await createFixture(dir, {
+    fs: {
+      ...fsp,
+      rm: (path, options) => {
+        return fsp.rm(path, {
+          // make it more forgiving to fs contention
+          // especially on Windows, given CI flakes we experienced caused by "EBUSY: resource busy or locked"
+          maxRetries: 3,
+          retryDelay: 100,
+          ...options,
+        });
+      },
+    },
+  });
+  onTestFinished(() => fixture.rm());
+  return fixture.path;
+}
+
+// Git's background maintenance can race in the background with fixture cleanup by touching pack files so we disable it.
+export async function disableGitBackgroundMaintenance(cwd: string) {
+  await exec("git", ["config", "gc.auto", "0"], { nodeOptions: { cwd } });
+  await exec("git", ["config", "maintenance.auto", "false"], {
+    nodeOptions: { cwd },
+  });
+}
 
 export async function gitdir(dir: Fixture) {
-  const cwd = await testdir(dir);
-  await spawn("git", ["init"], { cwd });
-  // so that this works regardless of what the default branch of git init is and for git versions that don't support --initial-branch(like our CI)
-  {
-    const { stdout } = await spawn(
-      "git",
-      ["rev-parse", "--abbrev-ref", "HEAD"],
-      { cwd }
-    );
-    if (stdout.toString("utf8").trim() !== "main") {
-      await spawn("git", ["checkout", "-b", "main"], { cwd });
-    }
-  }
-  await spawn("git", ["config", "user.email", "x@y.z"], { cwd });
-  await spawn("git", ["config", "user.name", "xyz"], { cwd });
-  await spawn("git", ["config", "commit.gpgSign", "false"], { cwd });
-  await spawn("git", ["config", "tag.gpgSign", "false"], { cwd });
-  await spawn("git", ["config", "tag.forceSignAnnotated", "false"], {
-    cwd,
+  const cwd = await testdir({
+    ".gitattributes": "* text=auto eol=lf\n",
+    ...dir,
   });
 
-  await spawn("git", ["add", "."], { cwd });
-  await spawn("git", ["commit", "-m", "initial commit", "--allow-empty"], {
-    cwd,
+  await exec("git", ["init"], { nodeOptions: { cwd } });
+  await disableGitBackgroundMaintenance(cwd);
+  // so that this works regardless of what the default branch of git init is and for git versions that don't support --initial-branch(like our CI)
+  {
+    const { stdout } = await exec(
+      "git",
+      ["rev-parse", "--abbrev-ref", "HEAD"],
+      { nodeOptions: { cwd } },
+    );
+    if (stdout.trim() !== "main") {
+      await exec("git", ["checkout", "-b", "main"], { nodeOptions: { cwd } });
+    }
+  }
+
+  const gitConfig = `
+[user]
+    email = x@y.z
+    name = xyz
+[commit]
+    gpgSign = false
+[tag]
+    gpgSign = false
+    forceSignAnnotated = false
+  `.trim();
+  await fsp.appendFile(path.join(cwd, ".git/config"), gitConfig, "utf8");
+
+  await exec("git", ["add", "."], { nodeOptions: { cwd } });
+  await exec("git", ["commit", "-m", "initial commit", "--allow-empty"], {
+    nodeOptions: { cwd },
   });
 
   return cwd;
+}
+
+export async function shallowClone(cwd: string, depth = 1) {
+  const cloneDir = await testdir();
+  await exec(
+    "git",
+    ["clone", "--depth", depth.toString(), pathToFileURL(cwd).toString(), "."],
+    { nodeOptions: { cwd: cloneDir } },
+  );
+  await disableGitBackgroundMaintenance(cloneDir);
+  return cloneDir;
+}
+
+export async function outputFile(
+  filePath: string,
+  content: string,
+  encoding = "utf8" as fs.ObjectEncodingOptions,
+) {
+  await fsp.mkdir(path.dirname(filePath), { recursive: true });
+  await fsp.writeFile(filePath, content, encoding);
+}
+
+export async function linkNodeModules(cwd: string) {
+  await fsp.symlink(
+    path.join(import.meta.dirname, "..", "..", "..", "node_modules"),
+    path.join(cwd, "node_modules"),
+  );
 }

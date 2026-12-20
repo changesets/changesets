@@ -1,24 +1,24 @@
 # @changesets/config
 
-> Utilities for reading and parsing Changeset's config
+[![Open on npmx.dev](https://npmx.dev/api/registry/badge/version/@changesets/config?name=true)](https://npmx.dev/package/@changesets/config)
+[![View changelog](https://npmx.dev/api/registry/badge/version/@changesets/cli?color=229fe4&value=View+changelog&label=+)](./CHANGELOG.md)
 
-[![npm package](https://img.shields.io/npm/v/@changesets/config)](https://npmjs.com/package/@changesets/config)
-[![View changelog](https://img.shields.io/badge/Explore%20Changelog-brightgreen)](./CHANGELOG.md)
+Utilities for reading and parsing the Changesets config (i.e. `.changeset/config.json`).
 
-```tsx
-import { parse, read, ValidationError } from "@changesets/config";
+## Usage
 
-let config = await read(process.cwd(), workspaces);
+```ts
+import { readConfig } from "@changesets/config";
 
-let config = parse({ commit: true }, workspaces);
+const { config, warnings, errors } = await readConfig(process.cwd());
 
-try {
-  return parse({ commit: true }, workspaces);
-} catch (err) {
-  if (err instanceof ValidationError) {
-    let message = err.message;
-  } else {
-    throw err;
-  }
+if (warnings.length !== 0) {
+  console.warn(warnings);
 }
+if (config == null) {
+  console.error(errors);
+  return;
+}
+
+console.log(config);
 ```

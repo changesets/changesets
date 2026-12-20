@@ -1,154 +1,195 @@
-import { ChangelogFunctions } from "@changesets/types";
-// @ts-ignore
-import { config } from "dotenv";
-import { getInfo, getInfoFromPullRequest } from "@changesets/get-github-info";
+import fs from "node:fs/promises";
+import path from "node:path";
+import util from "node:util";
+import { getCommitInfo, getPullRequestInfo } from "@changesets/get-github-info";
+import type { ChangelogFunctions } from "@changesets/types";
+import { type InferOutput, safeParse } from "valibot";
+import { MetadataSchema } from "./metadata.ts";
+import { buildReleaseLineTokens, renderTemplate } from "./render-template.ts";
+import { mdLink } from "./utils.ts";
 
-config();
+const arrayify = <T>(input: T | T[] | null | undefined): T[] | null =>
+  input != null ? (Array.isArray(input) ? input : [input]) : null;
+
+const ISSUE_REF_REGEX = /\[.*?\]\(.*?\)|\B#([1-9]\d*)\b/g;
+
+function verifyMetadata(input: unknown): InferOutput<typeof MetadataSchema> {
+  const result = safeParse(MetadataSchema, input);
+  if (!result.success) {
+    const issueLines = result.issues
+      .map(
+        (issue) =>
+          `${issue.path?.map((p) => p.key)?.join(".") || "."}: ${issue.message}`,
+      )
+      .join("\n");
+    throw new Error(`Received invalid metadata overrides:\n${issueLines}`);
+  }
+
+  return result.output;
+}
 
 // "match what you skip, capture what you want": the left alternative
 // consumes markdown links so the right alternative only matches bare refs
 function linkifyIssueRefs(
   line: string,
-  { serverUrl, repo }: { serverUrl: string; repo: string }
+  { serverUrl, repo }: { serverUrl: string; repo: string },
 ): string {
-  return line.replace(/\[.*?\]\(.*?\)|\B#([1-9]\d*)\b/g, (match, issue) =>
+  return line.replace(ISSUE_REF_REGEX, (match, issue) =>
     // PRs and issues are the same thing on GitHub (to some extent, of course)
     // this relies on GitHub redirecting from /issues/1234 to /pull/1234 when necessary
-    issue ? `[#${issue}](${serverUrl}/${repo}/issues/${issue})` : match
+    issue ? mdLink(`#${issue}`, `${serverUrl}/${repo}/issues/${issue}`) : match,
   );
 }
 
-function readEnv() {
+async function readEnvFile() {
+  const envFile = path.resolve(process.cwd(), ".env");
+  let content: string | undefined;
+  try {
+    content = await fs.readFile(envFile, "utf-8");
+  } catch {
+    return {};
+  }
+  return util.parseEnv(content);
+}
+
+let cachedEnv: ReturnType<typeof readEnvFile> | undefined;
+function readEnvFileCached() {
+  cachedEnv ??= readEnvFile();
+  return cachedEnv;
+}
+
+async function readEnv() {
   const GITHUB_SERVER_URL =
-    process.env.GITHUB_SERVER_URL || "https://github.com";
-  return { GITHUB_SERVER_URL };
+    process.env.GITHUB_SERVER_URL ||
+    (await readEnvFileCached()).GITHUB_SERVER_URL ||
+    "https://github.com";
+  const GITHUB_REPOSITORY =
+    process.env.GITHUB_REPOSITORY ||
+    (await readEnvFileCached()).GITHUB_REPOSITORY;
+
+  return { GITHUB_SERVER_URL, GITHUB_REPOSITORY };
+}
+
+async function getRepo(options: null | Record<string, unknown>) {
+  let repo: string | undefined;
+  if (options && "repo" in options) {
+    repo =
+      typeof options.repo === "string" && options.repo
+        ? options.repo
+        : undefined;
+  } else {
+    repo = (await readEnv()).GITHUB_REPOSITORY;
+  }
+  if (!repo) {
+    throw new Error(
+      'Please provide a repo to this changelog generator like this:\n"changelog": ["@changesets/changelog-github", { "repo": "org/repo" }]\nor set the GITHUB_REPOSITORY environment variable.',
+    );
+  }
+  return repo;
 }
 
 const changelogFunctions: ChangelogFunctions = {
   getDependencyReleaseLine: async (
     changesets,
     dependenciesUpdated,
-    options
+    options,
   ) => {
-    if (!options.repo) {
-      throw new Error(
-        'Please provide a repo to this changelog generator like this:\n"changelog": ["@changesets/changelog-github", { "repo": "org/repo" }]'
-      );
-    }
+    const repo = await getRepo(options);
     if (dependenciesUpdated.length === 0) return "";
 
     const changesetLink = `- Updated dependencies [${(
       await Promise.all(
         changesets.map(async (cs) => {
+          verifyMetadata(cs.metadata);
+
           if (cs.commit) {
-            let { links } = await getInfo({
-              repo: options.repo,
-              commit: cs.commit,
-            });
-            return links.commit;
+            const info = await getCommitInfo({ commit: cs.commit, repo });
+            return info?.commit.markdownLink ?? `\`${cs.commit.slice(0, 7)}\``;
           }
-        })
+        }),
       )
     )
       .filter((_) => _)
       .join(", ")}]:`;
 
     const updatedDepenenciesList = dependenciesUpdated.map(
-      (dependency) => `  - ${dependency.name}@${dependency.newVersion}`
+      (dependency) => `  - ${dependency.name}@${dependency.newVersion}`,
     );
 
     return [changesetLink, ...updatedDepenenciesList].join("\n");
   },
-  getReleaseLine: async (changeset, type, options) => {
-    const { GITHUB_SERVER_URL } = readEnv();
-    if (!options || !options.repo) {
-      throw new Error(
-        'Please provide a repo to this changelog generator like this:\n"changelog": ["@changesets/changelog-github", { "repo": "org/repo" }]'
-      );
-    }
+  getReleaseLine: async (changeset, _, options) => {
+    const metadata = verifyMetadata(changeset.metadata);
 
-    let prFromSummary: number | undefined;
-    let commitFromSummary: string | undefined;
-    let usersFromSummary: string[] = [];
+    const repo = await getRepo(options);
 
-    const replacedChangelog = changeset.summary
-      .replace(/^\s*(?:pr|pull|pull\s+request):\s*#?(\d+)/im, (_, pr) => {
-        let num = Number(pr);
-        if (!isNaN(num)) prFromSummary = num;
-        return "";
-      })
-      .replace(/^\s*commit:\s*([^\s]+)/im, (_, commit) => {
-        commitFromSummary = commit;
-        return "";
-      })
-      .replace(/^\s*(?:author|user):\s*@?([^\s]+)/gim, (_, user) => {
-        usersFromSummary.push(user);
-        return "";
-      })
-      .trim();
+    const { GITHUB_SERVER_URL } = await readEnv();
 
-    const [firstLine, ...futureLines] = replacedChangelog
+    const [firstLine, ...futureLines] = changeset.summary
       .split("\n")
       .map((l) => l.trimEnd());
 
-    const links = await (async () => {
-      if (prFromSummary !== undefined) {
-        let { links } = await getInfoFromPullRequest({
-          repo: options.repo,
-          pull: prFromSummary,
-        });
-        if (commitFromSummary) {
-          const shortCommitId = commitFromSummary.slice(0, 7);
-          links = {
-            ...links,
-            commit: `[\`${shortCommitId}\`](${GITHUB_SERVER_URL}/${options.repo}/commit/${commitFromSummary})`,
-          };
-        }
-        return links;
-      }
-      const commitToFetchFrom = commitFromSummary || changeset.commit;
-      if (commitToFetchFrom) {
-        let { links } = await getInfo({
-          repo: options.repo,
-          commit: commitToFetchFrom,
-        });
-        return links;
-      }
-      return {
-        commit: null,
-        pull: null,
-        user: null,
-      };
-    })();
+    const links: { commit?: string; pull?: string; user?: string } = {
+      commit: undefined,
+      pull: undefined,
+      user: undefined,
+    };
 
-    const users = usersFromSummary.length
-      ? usersFromSummary
-          .map(
-            (userFromSummary) =>
-              `[@${userFromSummary}](${GITHUB_SERVER_URL}/${userFromSummary})`
-          )
-          .join(", ")
-      : links.user;
+    if (metadata?.pr != null) {
+      const info = await getPullRequestInfo({ pull: metadata.pr, repo });
+      links.commit = info?.commit?.markdownLink;
+      links.pull = info?.pull.markdownLink;
+      links.user = info?.author?.markdownLink;
+
+      if (metadata?.commit != null) {
+        const text = `\`${metadata.commit.slice(0, 7)}\``;
+        const url = `${GITHUB_SERVER_URL}/${repo}/commit/${metadata.commit}`;
+        links.commit = mdLink(text, url);
+      }
+    } else if (metadata?.commit || changeset.commit) {
+      const commitToFetchFrom = metadata?.commit || changeset.commit!;
+      const info = await getCommitInfo({ commit: commitToFetchFrom, repo });
+      links.commit = info?.commit.markdownLink;
+      links.pull = info?.pull?.markdownLink;
+      links.user = info?.author?.markdownLink;
+    }
+
+    // ugly, but works...
+    const users = arrayify(metadata?.author);
+    const usersLinks = users
+      ?.map((user) => mdLink(`@${user}`, GITHUB_SERVER_URL, user))
+      .join(", ");
+    const usersString =
+      options?.disableThanks !== true ? (usersLinks ?? links.user) : null;
+
+    const linkOpts = { serverUrl: GITHUB_SERVER_URL, repo };
+    const summaryLinked = linkifyIssueRefs(firstLine, linkOpts);
+
+    const continuation = futureLines
+      .map((l) => `  ${linkifyIssueRefs(l, linkOpts)}`)
+      .join("\n");
+
+    if (typeof options?.template === "string" && options.template.length > 0) {
+      const tokens = buildReleaseLineTokens({
+        summaryLinked,
+        links,
+        users: usersString,
+      });
+      // trimEnd so an empty trailing token (e.g. `{ref}` with no PR/commit)
+      // leaves no dangling space - a trailing space in markdown is unsafe.
+      const rendered = renderTemplate(options.template, tokens).trimEnd();
+      return `${rendered}\n${continuation}`;
+    }
 
     const prefix = [
-      links.pull === null ? "" : ` ${links.pull}`,
-      links.commit === null ? "" : ` ${links.commit}`,
-      users === null ? "" : ` Thanks ${users}!`,
+      links.pull == null ? "" : ` ${links.pull}`,
+      links.commit == null ? "" : ` ${links.commit}`,
+      usersString == null ? "" : ` Thanks ${usersString}!`,
     ].join("");
 
-    return `\n\n-${prefix ? `${prefix} -` : ""} ${linkifyIssueRefs(firstLine, {
-      serverUrl: GITHUB_SERVER_URL,
-      repo: options!.repo,
-    })}\n${futureLines
-      .map(
-        (l) =>
-          `  ${linkifyIssueRefs(l, {
-            serverUrl: GITHUB_SERVER_URL,
-            repo: options!.repo,
-          })}`
-      )
-      .join("\n")}`;
+    return `\n\n-${prefix ? `${prefix} -` : ""} ${summaryLinked}\n${continuation}`;
   },
 };
 
+// ChangelogFunctions require a default export
 export default changelogFunctions;
