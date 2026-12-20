@@ -22,9 +22,10 @@ export interface VersionOptions {
   ignore?: string[];
   snapshot?: string | boolean;
   snapshotPrereleaseTemplate?: string;
+  allowNoChanges?: boolean;
 }
 
-export async function version(options: VersionOptions) {
+export async function version(options: VersionOptions): Promise<void> {
   const cwd = options.cwd ?? process.cwd();
 
   const packages = await getPackages(cwd);
@@ -65,8 +66,8 @@ export async function version(options: VersionOptions) {
   }
 
   const [changesets, preState] = await Promise.all([
-    readChangesets(cwd),
-    readPreState(cwd),
+    readChangesets(packages.rootDir),
+    readPreState(packages.rootDir),
   ]);
 
   if (preState?.mode === "pre") {
@@ -94,6 +95,9 @@ You can then run ${c.cyan("changeset version")} again to do a normal release.
     (preState == null || preState.mode !== "exit")
   ) {
     log.warn("No unreleased changesets found.");
+
+    if (options.allowNoChanges) return;
+
     throw new ExitError(1);
   }
 
@@ -134,6 +138,7 @@ You can then run ${c.cyan("changeset version")} again to do a normal release.
     // Note, git gets angry if you try and have two git actions running at once
     // So we need to be careful that these iterations are properly sequential
     while ((touchedFile = touchedFiles.shift())) {
+      // oxlint-disable-next-line no-await-in-loop
       await git.add(path.relative(cwd, touchedFile), cwd);
     }
 

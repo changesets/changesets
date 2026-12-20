@@ -81,6 +81,7 @@ export const AsyncDisposableStack =
       while (this.#disposers.length > 0) {
         const dispose = this.#disposers.pop()!;
         try {
+          // oxlint-disable-next-line no-await-in-loop
           await dispose();
         } catch (disposeError) {
           error = hasError

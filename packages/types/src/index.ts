@@ -55,14 +55,16 @@ export type ComprehensiveRelease =
   | ComprehensivePatchRelease
   | ComprehensiveNoneRelease;
 
-export type Changeset = {
+export type ChangesetMeta = Record<string, unknown>;
+
+export type NewChangeset = {
+  id: string;
   summary: string;
   releases: Array<Release>;
+  metadata?: ChangesetMeta;
 };
 
-export type NewChangeset = Changeset & {
-  id: string;
-};
+export type Changeset = Omit<NewChangeset, "id">;
 
 export type ReleasePlan = {
   changesets: NewChangeset[];
@@ -109,9 +111,11 @@ export type Config = {
    * The formatter to use to format changesets and changelogs. Set `false` to disable formatting.
    * The default value of `"auto"` will auto-detect the formatter based on the project's configuration files.
    */
-  format: "auto" | "prettier" | "oxfmt" | "deno" | "dprint" | false;
+  format: "auto" | "prettier" | "oxfmt" | "deno" | "biome" | "dprint" | false;
   /** Features enabled for Private packages */
   privatePackages: PrivatePackages;
+  /** Stage packages for approval instead of publishing them immediately. */
+  stagedPublishing?: boolean;
   /** The minimum bump type to trigger automatic update of internal dependencies that are part of the same release */
   updateInternalDependencies: "patch" | "minor";
   ignore: ReadonlyArray<string>;
@@ -135,7 +139,7 @@ export type WrittenConfig = {
   access?: AccessType;
   baseBranch?: string;
   changedFilePatterns?: readonly string[];
-  format?: "auto" | "prettier" | "oxfmt" | "deno" | "dprint" | false;
+  format?: "auto" | "prettier" | "oxfmt" | "deno" | "biome" | "dprint" | false;
   /** Opt in to tracking non-npm / private packages */
   privatePackages?:
     | boolean
@@ -143,6 +147,8 @@ export type WrittenConfig = {
         version?: boolean;
         tag?: boolean;
       };
+  /** Stage packages for approval instead of publishing them immediately. */
+  stagedPublishing?: boolean;
   /** The minimum bump type to trigger automatic update of internal dependencies that are part of the same release */
   updateInternalDependencies?: "patch" | "minor";
   ignore?: ReadonlyArray<string>;

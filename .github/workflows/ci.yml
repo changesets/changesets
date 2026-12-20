@@ -29,7 +29,7 @@ jobs:
         run: pnpm build
 
       - name: Upload artifacts
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@v7.0.2
         with:
           # the size of the dist artifacts is not very large, so we can use better compression without a slowdown
           compression-level: 8
@@ -44,16 +44,26 @@ jobs:
     name: Lint workflows
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       actions: read # only required in private repos
       security-events: write # allow writing security events
     steps:
       - name: Checkout repository
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
+      # Check every workflow for lockfile coverage and entries for removed dependencies.
+      # Runtime enforcement only checks dependencies used by onboarded workflows.
+      - name: Verify workflow lockfile
+        run: |
+          gh extension install github/gh-actions-lock --pin v0.5.0
+          gh actions-lock --verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+
       - name: Run zizmor
-        uses: zizmorcore/zizmor-action@3dc1ecc9bcb9e94e9b2c709687979e1298497054 # v0.6.2
+        uses: zizmorcore/zizmor-action@v0.8.1
         with:
           persona: pedantic
           annotations: true
@@ -99,6 +109,11 @@ jobs:
         env:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
+          # npm 11.21 quotes the bin name it passes to cmd.exe, which makes `%~dp0` in pnpm's
+          # .cmd shims resolve to the current directory, so `npx` can't find bins in tests that
+          # link the repo's node_modules. PowerShell shims are unaffected.
+          # TODO: Remove once https://github.com/npm/cli/pull/10351 ships.
+          npm_config_script_shell: pwsh
 
       # Run coverage only once on Ubuntu & node 24 to avoid duplicate codecov uploads
       - name: Vitest tests with coverage
@@ -106,23 +121,29 @@ jobs:
         run: pnpm test --coverage
 
       - name: Upload coverage
-        uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f # v7.0.0
+        uses: codecov/codecov-action@v7.1.1
         if: matrix.node_version == 24 && matrix.os == 'ubuntu-latest'
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
 
-  typecheck:
-    name: Typecheck
+  e2e:
+    name: E2E tests
     needs: [build]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: $/.github/actions/ci-setup
         with:
+          node-version: 24
           download-dist: true
+          install-e2e: true
 
-      - name: Typecheck
-        run: pnpm types:check
+      - parallel:
+          - name: Lint e2e test files
+            working-directory: scripts/e2e
+            run: pnpm lint
+          - name: Run E2E tests
+            run: pnpm test:e2e
 
   lint:
     name: Lint
@@ -134,17 +155,17 @@ jobs:
         with:
           download-dist: true
 
-      - name: Lint
-        run: pnpm lint
-
-      - name: Format
-        run: pnpm format
+      - parallel:
+          - name: Lint
+            run: pnpm lint
+          - name: Format
+            run: pnpm format
 
   ci-ok:
     name: CI OK
     runs-on: ubuntu-latest
     if: always()
-    needs: [lint-workflows, build, test, typecheck, lint]
+    needs: [lint-workflows, build, test, e2e, lint]
     steps:
       - name: Exit with error if some jobs are not successful
         run: exit 1

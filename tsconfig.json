@@ -1,6 +1,8 @@
 {
   "extends": "@tsconfig/node22/tsconfig.json",
   "compilerOptions": {
+    "composite": true,
+    "declarationMap": true,
     "allowImportingTsExtensions": true,
     "erasableSyntaxOnly": true,
     "verbatimModuleSyntax": true,
@@ -9,11 +11,13 @@
     "lib": [
       "ES2024",
       "ES2025.Promise",
-      "ESNext.Array",
       "ES2025.Collection",
-      "ES2025.Iterator"
+      "ES2025.Iterator",
+      "ESNext.Array"
     ],
     "types": ["node"]
   },
-  "include": ["./"]
+  "include": ["**/*"],
+  // E2e tests are typechecked separately after their on-demand dependencies are installed.
+  "exclude": ["scripts/e2e/**/*"]
 }

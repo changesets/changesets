@@ -1,5 +1,30 @@
 # @changesets/get-release-plan
 
+## 5.0.3
+
+### Patch Changes
+
+- Updated dependencies [[`b09779a`](https://github.com/changesets/changesets/commit/b09779a3d503a581df98a81384d5849db969eb03), [`bb2ff9b`](https://github.com/changesets/changesets/commit/bb2ff9b1cc8dc12c11eb323f1ac3b26339edf43d), [`1ed9edd`](https://github.com/changesets/changesets/commit/1ed9edda6ed9e7576afea79503b593bba8cd2d9b), [`1ed9edd`](https://github.com/changesets/changesets/commit/1ed9edda6ed9e7576afea79503b593bba8cd2d9b)]:
+  - @changesets/config@4.1.0
+  - @changesets/types@7.1.0
+  - @changesets/assemble-release-plan@7.1.0
+  - @changesets/read@1.1.0
+  - @changesets/pre@3.0.1
+
+## 5.0.2
+
+### Patch Changes
+
+- Updated dependencies [[`e522996`](https://github.com/changesets/changesets/commit/e522996c676f911bf43203d8787e17b6e81e4fdf)]:
+  - @changesets/config@4.0.1
+
+## 5.0.1
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @changesets/read@1.0.1
+
 ## 5.0.0
 
 ### Major Changes

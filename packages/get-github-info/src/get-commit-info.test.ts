@@ -1,5 +1,6 @@
 import nock from "nock";
 import { expect, test, beforeEach, afterEach, vi } from "vitest";
+import { clearCache } from "./dataloader.ts";
 import { getCommitInfo } from "./get-commit-info.ts";
 
 const apiPath = `/graphql`;
@@ -10,7 +11,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  vi.unstubAllEnvs();
+  clearCache();
   nock.cleanAll();
   nock.enableNetConnect();
 });

@@ -79,7 +79,7 @@ describe("buildReleaseLineTokens", () => {
         links: { pull: null, commit: null, user: null },
         users: null,
       }),
-    ).sort();
+    ).toSorted();
     expect(keys).toEqual(RELEASE_LINE_TOKENS.toSorted());
   });
 });

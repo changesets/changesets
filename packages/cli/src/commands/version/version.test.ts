@@ -75,8 +75,8 @@ beforeEach(() => {
 silenceLogsInBlock();
 
 describe("running version in a simple project", () => {
-  describe("when there are no changeset commits", () => {
-    it("should warn and exit with code 1 if no changeset commits exist", async () => {
+  describe("missing changesets", () => {
+    it("should warn and exit with code 1 by default", async () => {
       const cwd = await testdir({
         "package.json": JSON.stringify({
           private: true,
@@ -90,6 +90,28 @@ describe("running version in a simple project", () => {
         ".changeset/config.json": JSON.stringify(modifiedDefaultConfig),
       });
       await expect(version({ cwd })).rejects.toThrow(ExitError);
+      expect(mockedLogger.warn).toHaveBeenCalledExactlyOnceWith(
+        "No unreleased changesets found.",
+      );
+    });
+
+    it("should warn and exit with code 0 if --allow-no-changes is passed", async () => {
+      const cwd = await testdir({
+        "package.json": JSON.stringify({
+          private: true,
+          workspaces: ["packages/*"],
+        }),
+        "package-lock.json": "",
+        "packages/pkg-a/package.json": JSON.stringify({
+          name: "pkg-a",
+          version: "1.0.0",
+        }),
+        ".changeset/config.json": JSON.stringify(modifiedDefaultConfig),
+      });
+
+      await expect(
+        version({ cwd, allowNoChanges: true }),
+      ).resolves.toBeUndefined();
       expect(mockedLogger.warn).toHaveBeenCalledExactlyOnceWith(
         "No unreleased changesets found.",
       );
@@ -992,6 +1014,8 @@ describe("fixed", () => {
       "# pkg-b
 
       ## 1.1.0
+
+      No changes in this release.
       "
     `);
 
@@ -1036,7 +1060,11 @@ describe("fixed", () => {
 
       ## 1.2.0
 
+      No changes in this release.
+
       ## 1.1.0
+
+      No changes in this release.
       "
     `);
   });
@@ -4067,5 +4095,39 @@ Nice simple summary, much wow
     await version({ cwd, ignore: ["pkg-b"] });
 
     expect(mockedLogger.error).not.toHaveBeenCalled();
+  });
+});
+
+it("should resolve from root dir when invoked inside a workspace", async () => {
+  const cwd = await testdir({
+    "package.json": JSON.stringify({
+      private: true,
+      workspaces: ["packages/*"],
+    }),
+    "package-lock.json": "",
+    "packages/pkg-a/package.json": JSON.stringify({
+      name: "pkg-a",
+      version: "1.0.0",
+      dependencies: {
+        "pkg-b": "1.0.0",
+      },
+    }),
+    "packages/pkg-b/package.json": JSON.stringify({
+      name: "pkg-b",
+      version: "1.0.0",
+    }),
+    ".changeset/config.json": JSON.stringify(modifiedDefaultConfig),
+    ".changeset/foo.md": '---\n"pkg-b": minor\n---\nchanges...',
+  });
+
+  await version({ cwd: path.join(cwd, "packages", "pkg-a") });
+
+  expect(await getPkgJSON("pkg-a", cwd)).toMatchObject({
+    name: "pkg-a",
+    version: "1.0.1",
+  });
+  expect(await getPkgJSON("pkg-b", cwd)).toMatchObject({
+    name: "pkg-b",
+    version: "1.1.0",
   });
 });

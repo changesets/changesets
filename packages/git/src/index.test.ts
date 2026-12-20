@@ -14,6 +14,7 @@ import {
   getCommitsThatAddFiles,
   getCurrentCommitId,
   getDivergedCommit,
+  remoteTagExists,
   tag,
   tagExists,
 } from "./index.ts";
@@ -23,6 +24,31 @@ async function getCommitCount(cwd: string) {
     nodeOptions: { cwd },
   });
   return parseInt(cmd.stdout.toString(), 10);
+}
+
+/**
+ * Creates a number of empty commits; this is useful to ensure
+ * that a particular commit doesn't make it into a shallow clone.
+ */
+async function createDummyCommits(count: number, cwd: string) {
+  for (let i = 0; i < count; i++) {
+    // oxlint-disable-next-line no-await-in-loop
+    await commit("dummy commit", cwd);
+  }
+}
+
+async function addFileAndCommit(file: string, cwd: string) {
+  await add(file, cwd);
+  await commit(`add file ${file}`, cwd);
+  const commitSha = await getCurrentCommitId({ cwd });
+  return commitSha;
+}
+
+async function renameFileAndCommit(fileA: string, fileB: string, cwd: string) {
+  await fs.rename(path.join(cwd, fileA), path.join(cwd, fileB));
+  await add(fileA, cwd);
+  await add(fileB, cwd);
+  await commit(`rename file ${fileA} to ${fileB}`, cwd);
 }
 
 describe("git", { tags: ["slow"] }, () => {
@@ -253,6 +279,26 @@ describe("git", { tags: ["slow"] }, () => {
     });
   });
 
+  describe("remoteTagExists", () => {
+    it("does not match the tag of a scoped package with the same suffix", async () => {
+      const cwd = await gitdir({
+        "a.js": 'export default "a"',
+      });
+
+      await exec("git", ["remote", "add", "origin", cwd], {
+        nodeOptions: { cwd },
+      });
+      await exec("git", ["tag", "@scope/pkg@1.0.0"], { nodeOptions: { cwd } });
+
+      expect(await remoteTagExists("pkg@1.0.0", cwd)).toBe(false);
+      expect(await remoteTagExists("@scope/pkg@1.0.0", cwd)).toBe(true);
+
+      await exec("git", ["tag", "pkg@1.0.0"], { nodeOptions: { cwd } });
+
+      expect(await remoteTagExists("pkg@1.0.0", cwd)).toBe(true);
+    });
+  });
+
   describe("getCommitsThatAddFiles", () => {
     it("should get the hash of the commit that added a file", async () => {
       const cwd = await gitdir({
@@ -273,34 +319,6 @@ describe("git", { tags: ["slow"] }, () => {
       // check that the deepens the clone but doesn't need to *fully* unshallow
       // the clone.
       const shallowCloneDeepeningAmount = 50;
-
-      /**
-       * Creates a number of empty commits; this is useful to ensure
-       * that a particular commit doesn't make it into a shallow clone.
-       */
-      async function createDummyCommits(count: number, cwd: string) {
-        for (let i = 0; i < count; i++) {
-          await commit("dummy commit", cwd);
-        }
-      }
-
-      async function addFileAndCommit(file: string, cwd: string) {
-        await add(file, cwd);
-        await commit(`add file ${file}`, cwd);
-        const commitSha = await getCurrentCommitId({ cwd });
-        return commitSha;
-      }
-
-      async function renameFileAndCommit(
-        fileA: string,
-        fileB: string,
-        cwd: string,
-      ) {
-        await fs.rename(path.join(cwd, fileA), path.join(cwd, fileB));
-        await add(fileA, cwd);
-        await add(fileB, cwd);
-        await commit(`rename file ${fileA} to ${fileB}`, cwd);
-      }
 
       it("reads the SHA of a file-add without deepening if commit already included in the shallow clone", async () => {
         const cwd = await gitdir({
@@ -423,6 +441,80 @@ describe("git", { tags: ["slow"] }, () => {
         const clone = await shallowClone(cwd, 1);
         const commits = await getCommitsThatAddFiles(["b.js"], { cwd: clone });
         expect(commits).toEqual([originalCommit]);
+      });
+
+      it("reads the SHA of a file-add when tweaked then moved to pre", async () => {
+        const cwd = await gitdir({});
+        await outputFile(path.join(cwd, "a.js"), 'export default "Andarist"');
+        const originalCommit = await addFileAndCommit("a.js", cwd);
+
+        await outputFile(
+          path.join(cwd, "a.js"),
+          'export default "Andarist tweaked"',
+        );
+        await add("a.js", cwd);
+        await commit("tweak a.js", cwd);
+
+        await fs.mkdir(path.join(cwd, "pre"));
+        await renameFileAndCommit("a.js", "pre/a.js", cwd);
+
+        const clone = await shallowClone(cwd, 1);
+        const commits = await getCommitsThatAddFiles(["pre/a.js"], {
+          cwd: clone,
+        });
+        expect(commits).toEqual([originalCommit]);
+      });
+
+      it("reads the SHA of a file-add when moved to pre then tweaked", async () => {
+        const cwd = await gitdir({});
+        await outputFile(path.join(cwd, "a.js"), 'export default "bluwy"');
+        const originalCommit = await addFileAndCommit("a.js", cwd);
+
+        await fs.mkdir(path.join(cwd, "pre"));
+        await renameFileAndCommit("a.js", "pre/a.js", cwd);
+
+        await outputFile(
+          path.join(cwd, "pre/a.js"),
+          'export default "bluwy tweaked"',
+        );
+        await add("pre/a.js", cwd);
+        await commit("tweak pre/a.js", cwd);
+
+        const clone = await shallowClone(cwd, 1);
+        const commits = await getCommitsThatAddFiles(["pre/a.js"], {
+          cwd: clone,
+        });
+        expect(commits).toEqual([originalCommit]);
+      });
+
+      it("reads the SHA of a file-add even if it is an exact copy of a previously added file", async () => {
+        const cwd = await gitdir({});
+        await outputFile(path.join(cwd, "a.js"), 'export default "foo"');
+        await addFileAndCommit("a.js", cwd);
+
+        await outputFile(path.join(cwd, "b.js"), 'export default "foo"');
+        const secondCommit = await addFileAndCommit("b.js", cwd);
+
+        const clone = await shallowClone(cwd, 2);
+        const commits = await getCommitsThatAddFiles(["b.js"], { cwd: clone });
+        expect(commits).toEqual([secondCommit]);
+      });
+
+      it("reads the SHA of a file-add even if it is highly similar to a previously added file", async () => {
+        const cwd = await gitdir({});
+        const contentA =
+          "---\n'pkg': patch\n---\n\nThis is a rather long and completely identical summary sentence to ensure Git detects similarity. Adds a brand new function export: foo\n";
+        await outputFile(path.join(cwd, "a.md"), contentA);
+        await addFileAndCommit("a.md", cwd);
+
+        const contentB =
+          "---\n'pkg': patch\n---\n\nThis is a rather long and completely identical summary sentence to ensure Git detects similarity. Adds a brand new function export: bar\n";
+        await outputFile(path.join(cwd, "b.md"), contentB);
+        const secondCommit = await addFileAndCommit("b.md", cwd);
+
+        const clone = await shallowClone(cwd, 2);
+        const commits = await getCommitsThatAddFiles(["b.md"], { cwd: clone });
+        expect(commits).toEqual([secondCommit]);
       });
     });
   });
@@ -763,6 +855,110 @@ describe("git", { tags: ["slow"] }, () => {
       expect(changedPackages.map((pkg) => pkg.packageJson.name)).toEqual([
         "pkg-a",
       ]);
+    });
+
+    it("should return package as changed when a file in a directory starting with two dots has been changed", async () => {
+      const cwd = await gitdir({
+        "package.json": JSON.stringify({
+          private: true,
+          workspaces: ["packages/*"],
+        }),
+        "package-lock.json": "",
+        "packages/pkg-a/package.json": JSON.stringify({
+          name: "pkg-a",
+        }),
+      });
+
+      await exec("git", ["checkout", "-b", "new-branch"], {
+        nodeOptions: { cwd },
+      });
+
+      const newFilePath = "packages/pkg-a/..config/settings.json";
+
+      await outputFile(path.join(cwd, newFilePath), "{}");
+
+      await add(newFilePath, cwd);
+      await commit("new config file", cwd);
+
+      const changedPackages = await getChangedPackagesSinceRef({
+        cwd,
+        ref: "main",
+        changedFilePatterns: ["..config/**"],
+      });
+
+      expect(changedPackages.map((pkg) => pkg.packageJson.name)).toEqual([
+        "pkg-a",
+      ]);
+    });
+
+    it("should return package as changed when a file starting with two dots has been changed", async () => {
+      const cwd = await gitdir({
+        "package.json": JSON.stringify({
+          private: true,
+          workspaces: ["packages/*"],
+        }),
+        "package-lock.json": "",
+        "packages/pkg-a/package.json": JSON.stringify({
+          name: "pkg-a",
+        }),
+      });
+
+      await exec("git", ["checkout", "-b", "new-branch"], {
+        nodeOptions: { cwd },
+      });
+
+      const newFilePath = "packages/pkg-a/..env";
+
+      await outputFile(path.join(cwd, newFilePath), "ANSWER=42");
+
+      await add(newFilePath, cwd);
+      await commit("new env file", cwd);
+
+      const changedPackages = await getChangedPackagesSinceRef({
+        cwd,
+        ref: "main",
+        changedFilePatterns: ["..env"],
+      });
+
+      expect(changedPackages.map((pkg) => pkg.packageJson.name)).toEqual([
+        "pkg-a",
+      ]);
+    });
+
+    it("should not return the enclosing package for a file in a directory starting with two dots inside a nested package", async () => {
+      const cwd = await gitdir({
+        "package.json": JSON.stringify({
+          private: true,
+          workspaces: ["packages/*", "packages/*/examples/*"],
+        }),
+        "package-lock.json": "",
+        "packages/pkg-a/package.json": JSON.stringify({
+          name: "pkg-a",
+        }),
+        "packages/pkg-a/examples/example-a/package.json": JSON.stringify({
+          name: "example-a",
+        }),
+      });
+
+      await exec("git", ["checkout", "-b", "new-branch"], {
+        nodeOptions: { cwd },
+      });
+
+      const newFilePath =
+        "packages/pkg-a/examples/example-a/..config/settings.json";
+
+      await outputFile(path.join(cwd, newFilePath), "{}");
+
+      await add(newFilePath, cwd);
+      await commit("new config file in the example", cwd);
+
+      const changedPackages = await getChangedPackagesSinceRef({
+        cwd,
+        ref: "main",
+        changedFilePatterns: ["examples/example-a/..config/**"],
+      });
+
+      expect(changedPackages.map((pkg) => pkg.packageJson.name)).toEqual([]);
     });
   });
 

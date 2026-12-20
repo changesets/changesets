@@ -1261,11 +1261,9 @@ describe("dependent bumping", () => {
 
     // The dependent got bumped (or not) as expected.
     const dependent = releases.find((r) => r.name === "pkg-a");
-    if (c.expected === BASE_VERSION) {
-      expect(dependent?.newVersion).toBeOneOf(["1.0.0", undefined]);
-    } else {
-      expect(dependent?.newVersion).toEqual(c.expected);
-    }
+    const expectedVersions =
+      c.expected === BASE_VERSION ? [BASE_VERSION, undefined] : [c.expected];
+    expect(dependent?.newVersion).toBeOneOf(expectedVersions);
   }
 
   // ---- Suite builder ----
@@ -1316,10 +1314,10 @@ describe("dependent bumping", () => {
     const cases = applyOverrides(casesFromTable(baseExpectations), overrides);
     const widths = fieldWidths(cases);
 
-    // eslint-disable-next-line vitest/valid-title
+    // oxlint-disable-next-line vitest/valid-title
     describe(name, () => {
       for (const testCase of cases) {
-        // eslint-disable-next-line vitest/valid-title, vitest/expect-expect
+        // oxlint-disable-next-line vitest/valid-title, vitest/expect-expect
         it(caseTitle(testCase, widths), () => {
           runCase(testCase, mergedConfig, renderRange);
         });

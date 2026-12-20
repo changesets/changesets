@@ -1,5 +1,102 @@
 # @changesets/cli
 
+## 3.2.0
+
+### Minor Changes
+
+- [#2392](https://github.com/changesets/changesets/pull/2392) [`38ee0a8`](https://github.com/changesets/changesets/commit/38ee0a85bbf6975e1846a97013e370c1aec790df) Thanks [@beeequeue](https://github.com/beeequeue)! - Added `--allow-no-changes` to the `status` and `version` commands, which makes them exit with code 0 if no changesets are found.
+
+  _This should make them behave how they did in v2._
+
+### Patch Changes
+
+- [#2391](https://github.com/changesets/changesets/pull/2391) [`e396840`](https://github.com/changesets/changesets/commit/e396840fa3fd1125e8b0a3705c728196716ad7e8) Thanks [@beeequeue](https://github.com/beeequeue)! - Fixed `version` command looking for `.changeset/` in the cwd instead of the root workspace
+
+- [#2431](https://github.com/changesets/changesets/pull/2431) [`ae21741`](https://github.com/changesets/changesets/commit/ae21741a4e15598cd9346ff88a3b102a64c29714) Thanks [@Andarist](https://github.com/Andarist)! - Fixed interactive 2FA in `changeset publish` on Windows, where the terminal was left in raw mode and the package manager could not react to key presses, such as Enter to open the authentication URL.
+
+- [#2432](https://github.com/changesets/changesets/pull/2432) [`41c930d`](https://github.com/changesets/changesets/commit/41c930d87d0209834eda4d4ec5e91bd8bbdd9cc2) Thanks [@beeequeue](https://github.com/beeequeue)! - Removed extra whitespace in new changesets' frontmatter
+- Updated dependencies [[`41c930d`](https://github.com/changesets/changesets/commit/41c930d87d0209834eda4d4ec5e91bd8bbdd9cc2)]:
+  - @changesets/write@1.1.1
+
+## 3.1.0
+
+### Minor Changes
+
+- [#2346](https://github.com/changesets/changesets/pull/2346) [`b09779a`](https://github.com/changesets/changesets/commit/b09779a3d503a581df98a81384d5849db969eb03) Thanks [@Netail](https://github.com/Netail)! - Added support for formatting with [Biome](https://biomejs.dev/) (version 2.6+).
+
+- [#2183](https://github.com/changesets/changesets/pull/2183) [`bb2ff9b`](https://github.com/changesets/changesets/commit/bb2ff9b1cc8dc12c11eb323f1ac3b26339edf43d) Thanks [@Andarist](https://github.com/Andarist)! - Add support for staging packages for approval before they go live on npm. You can enable it with `"stagedPublishing": true` in your Changesets config or by running `changeset publish --stage`. If staging is enabled in your config, you can use `--no-stage` to publish directly.
+
+- [#2365](https://github.com/changesets/changesets/pull/2365) [`1ed9edd`](https://github.com/changesets/changesets/commit/1ed9edda6ed9e7576afea79503b593bba8cd2d9b) Thanks [@beeequeue](https://github.com/beeequeue)! - Now reads frontmatter metadata and passes it to changelog formatter functions:
+
+  ```markdown
+  ---
+  foo: minor
+  _:
+    your: "metadata here"
+    any: yaml
+    number: 123
+  ---
+
+  Something changed!
+  ```
+
+  ```ts
+  export default {
+    getReleaseLine: (changeset, changeType, options) => {
+      // { your: "metadata here", any: "yaml", number: 123 }
+      console.log(changeset.metadata);
+    },
+  };
+  ```
+
+### Patch Changes
+
+- [#2387](https://github.com/changesets/changesets/pull/2387) [`06548ad`](https://github.com/changesets/changesets/commit/06548adc8461e3e3754def2efcafa556f091af71) Thanks [@mixelburg](https://github.com/mixelburg)! - Fixed `remoteTagExists` matching the end instead of full names.
+
+  e.g. `shacl-playground` would also match `@zazuko/shacl-playground`, which it shouldn't.
+
+- Updated dependencies [[`b09779a`](https://github.com/changesets/changesets/commit/b09779a3d503a581df98a81384d5849db969eb03), [`06548ad`](https://github.com/changesets/changesets/commit/06548adc8461e3e3754def2efcafa556f091af71), [`bb2ff9b`](https://github.com/changesets/changesets/commit/bb2ff9b1cc8dc12c11eb323f1ac3b26339edf43d), [`1ed9edd`](https://github.com/changesets/changesets/commit/1ed9edda6ed9e7576afea79503b593bba8cd2d9b), [`1ed9edd`](https://github.com/changesets/changesets/commit/1ed9edda6ed9e7576afea79503b593bba8cd2d9b)]:
+  - @changesets/config@4.1.0
+  - @changesets/types@7.1.0
+  - @changesets/write@1.1.0
+  - @changesets/git@4.0.2
+  - @changesets/apply-release-plan@8.2.0
+  - @changesets/assemble-release-plan@7.1.0
+  - @changesets/read@1.1.0
+  - @changesets/changelog-git@1.0.1
+  - @changesets/get-dependents-graph@3.0.1
+  - @changesets/pre@3.0.1
+  - @changesets/should-skip-package@1.0.1
+
+## 3.0.3
+
+### Patch Changes
+
+- [#2297](https://github.com/changesets/changesets/pull/2297) [`3f163da`](https://github.com/changesets/changesets/commit/3f163da9211babfe835c8ec883ee3085d9a55aab) Thanks [@Andarist](https://github.com/Andarist)! - Fixed semver ranges (such as `>=1.0.0 <2.0.0`) getting cut off (`>=2.0.0`) when updating internal dependencies.
+
+- [#2276](https://github.com/changesets/changesets/pull/2276) [`ca9d110`](https://github.com/changesets/changesets/commit/ca9d1103c209768d213cc5a88ed44f2396fe5854) Thanks [@Andarist](https://github.com/Andarist)! - Fixed pnpm 10 compatibility with npm 12 when reading registry information, packing, and publishing packages.
+- Updated dependencies [[`3f163da`](https://github.com/changesets/changesets/commit/3f163da9211babfe835c8ec883ee3085d9a55aab), [`bfe9050`](https://github.com/changesets/changesets/commit/bfe9050a22061683934cad8529437b2235f1c0b7), [`e522996`](https://github.com/changesets/changesets/commit/e522996c676f911bf43203d8787e17b6e81e4fdf)]:
+  - @changesets/apply-release-plan@8.1.1
+  - @changesets/config@4.0.1
+
+## 3.0.2
+
+### Patch Changes
+
+- [#2270](https://github.com/changesets/changesets/pull/2270) [`a0a4dc6`](https://github.com/changesets/changesets/commit/a0a4dc650033ea1dc53a9f2f7cbf9b46aaf339bd) Thanks [@bluwy](https://github.com/bluwy)! - Add review message on pre exit
+- Updated dependencies [[`1f4eb61`](https://github.com/changesets/changesets/commit/1f4eb6172547853d2a462a3ffd09e206f19e0a28), [`059f70a`](https://github.com/changesets/changesets/commit/059f70a82075a65108913eaecfc3b995565ce07b)]:
+  - @changesets/apply-release-plan@8.1.0
+  - @changesets/git@4.0.1
+  - @changesets/read@1.0.1
+
+## 3.0.1
+
+### Patch Changes
+
+- [#2239](https://github.com/changesets/changesets/pull/2239) [`fdfdc93`](https://github.com/changesets/changesets/commit/fdfdc93efeff2034a6211db13a69b3487d00a3dd) Thanks [@bluwy](https://github.com/bluwy)! - Update links in default generated `.changeset/README.md` file
+- Updated dependencies [[`d0386b6`](https://github.com/changesets/changesets/commit/d0386b69c8a8bd14a702e7636ab01c1e83b1914e)]:
+  - @changesets/write@1.0.1
+
 ## 3.0.0
 
 ### Major Changes

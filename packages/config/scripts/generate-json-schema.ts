@@ -4,14 +4,14 @@ import { type JsonSchema, toJsonSchema } from "@valibot/to-json-schema";
 import { format } from "oxfmt";
 import { WrittenConfigSchema } from "../src/config.ts";
 
-export async function generateJsonSchema(write = true): Promise<string> {
-  const sortKeysInSchema = ({ $schema, ...schema }: JsonSchema) => {
-    return {
-      $schema,
-      ...schema,
-    };
+function sortKeysInSchema({ $schema, ...schema }: JsonSchema) {
+  return {
+    $schema,
+    ...schema,
   };
+}
 
+export async function generateJsonSchema(write = true): Promise<string> {
   const schema = toJsonSchema(WrittenConfigSchema, {
     target: "draft-2020-12",
     typeMode: "input",
@@ -35,7 +35,6 @@ export async function generateJsonSchema(write = true): Promise<string> {
 }
 
 // This will only be executed in our scripts and tests, so not limited to engines
-// eslint-disable-next-line n/no-unsupported-features/node-builtins
 if (import.meta.main) {
   await generateJsonSchema();
 }

@@ -1,9 +1,22 @@
 import path from "node:path";
 import { exec } from "tinyexec";
 import { getLastJsonObjectFromString } from "../utils/getLastJsonObjectFromString.ts";
-import { isAlreadyPublishedError } from "./common.ts";
+import { isAlreadyPublishedError, isStageConflictError } from "./common.ts";
 import * as npm from "./npm.ts";
-import type { PackageInfo, PublishResult, PublishTool } from "./types.ts";
+import type {
+  InfoOptions,
+  PackageInfo,
+  PackageInfoResult,
+  PackOptions,
+  PackResult,
+  PublishOptions,
+  PublishResult,
+  PublishTool,
+} from "./types.ts";
+
+type PnpmOptions = {
+  major: number;
+};
 
 export type PnpmPublish2faRequiredError = {
   code: "ERR_PNPM_OTP_NON_INTERACTIVE";
@@ -13,7 +26,7 @@ export type PnpmPublish2faRequiredError = {
 };
 
 export type PnpmPublishGenericError = {
-  code: "E403" | "E404";
+  code: "E403" | "E404" | "E409";
   message: string;
 };
 
@@ -52,13 +65,13 @@ type PnpmCommandError = {
 function getPnpmError(stderr: string, stdout: string): PnpmCommandError {
   const json = getLastJsonObjectFromString(stdout);
   const error = json?.error;
-  if (error && typeof error === "object" && !Array.isArray(error)) {
-    return {
-      code: typeof error.code === "string" ? error.code : undefined,
-      message: typeof error.message === "string" ? error.message : undefined,
-    };
+  if (!error || typeof error !== "object" || Array.isArray(error)) {
+    return { message: stderr || stdout || undefined };
   }
-  return { message: stderr || stdout || undefined };
+  return {
+    code: typeof error.code === "string" ? error.code : undefined,
+    message: typeof error.message === "string" ? error.message : undefined,
+  };
 }
 
 // -- PublishTool -- //
@@ -79,7 +92,10 @@ function parseInfoResult({
   return stdout ? { info: JSON.parse(stdout) as PackageInfo } : undefined;
 }
 
-export const info: PublishTool["info"] = async ({ cwd, pkg }) => {
+export async function info(
+  { cwd, pkg }: InfoOptions,
+  options: PnpmOptions,
+): Promise<PackageInfoResult> {
   const { packageJson } = pkg;
   // In pnpm `publishConfig.registry` is the only supported registry value and it's a strong publish-time override.
   // However, pnpm's recursive publish doesn't use that to query which packages are already published:
@@ -94,7 +110,10 @@ export const info: PublishTool["info"] = async ({ cwd, pkg }) => {
       nodeOptions: { cwd },
     },
   );
-  let info = parseInfoResult(latestResult);
+  let info =
+    options.major <= 10
+      ? npm.parseInfoResult(latestResult)
+      : parseInfoResult(latestResult);
   if (
     !info ||
     ("error" in info && info.error.code === "ERR_PNPM_PACKAGE_NOT_FOUND")
@@ -107,9 +126,9 @@ export const info: PublishTool["info"] = async ({ cwd, pkg }) => {
         nodeOptions: { cwd },
       },
     );
-    info = parseInfoResult(exactResult) ?? {
-      error: { code: "E404" },
-    };
+    info = (options.major <= 10
+      ? npm.parseInfoResult(exactResult)
+      : parseInfoResult(exactResult)) ?? { error: { code: "E404" } };
   }
   if ("error" in info) {
     return info.error.code === "E404" ||
@@ -119,9 +138,12 @@ export const info: PublishTool["info"] = async ({ cwd, pkg }) => {
       : { error: info.error };
   }
   return { published: true, info: info.info };
-};
+}
 
-export const pack: PublishTool["pack"] = async ({ pkg, tarballPath }) => {
+export async function pack(
+  { pkg, tarballPath }: PackOptions,
+  options: PnpmOptions,
+): Promise<PackResult> {
   // note: pnpm emits an object when packing a single package and an array when packing multiple packages
   // but with pnpm we don't even have to extract it from stdout as we are relying on explicitly configured --out
   const { exitCode, stdout, stderr } = await exec(
@@ -133,10 +155,18 @@ export const pack: PublishTool["pack"] = async ({ pkg, tarballPath }) => {
     },
   );
   if (exitCode !== 0) {
-    return { error: getPnpmError(stderr, stdout) };
+    const json = getLastJsonObjectFromString(stdout);
+    return {
+      // pnpm 10 can return either pnpm or delegated npm errors here, so use
+      // the output shape to keep pnpm lifecycle failures in pnpm's handler.
+      error:
+        options.major <= 10 && !isPnpmPublishError(json)
+          ? npm.getCommandError(stdout, stderr)
+          : getPnpmError(stderr, stdout),
+    };
   }
   return { tarballPath };
-};
+}
 
 export const getOtpCode: PublishTool["getOtpCode"] = (otp?: string) =>
   otp ||
@@ -146,13 +176,10 @@ export const getOtpCode: PublishTool["getOtpCode"] = (otp?: string) =>
   process.env.npm_config_otp ||
   null;
 
-export const publish: PublishTool["publish"] = async ({
-  pkg,
-  release,
-  tarballPath,
-  interactive,
-  otpCode,
-}) => {
+export async function publish(
+  { pkg, release, tarballPath, interactive, otpCode, stage }: PublishOptions,
+  options: PnpmOptions,
+): Promise<PublishResult> {
   const cwd = pkg.dir;
   // pnpm supports `publishConfig.directory` natively. We have to let it resolve it on its own.
   // Otherwise we'd risk it re-resolving from within the `publishConfig.directory` itself
@@ -168,9 +195,10 @@ export const publish: PublishTool["publish"] = async ({
   if (otpCode) args.push("--otp", otpCode);
   if (tarballPath) args.unshift(path.relative(cwd, tarballPath));
 
+  const command = stage ? ["stage", "publish"] : ["publish"];
   const { exitCode, stdout, stderr } = await exec(
     "pnpm",
-    ["publish", ...args],
+    [...command, ...args],
     {
       nodePath: false,
       nodeOptions: {
@@ -182,9 +210,30 @@ export const publish: PublishTool["publish"] = async ({
   );
   const resultBase = { name: release.name, version: release.version };
   if (exitCode === 0) {
+    if (stage) {
+      // pnpm 10 has no stage command, so its npm-dependent output formats don't apply.
+      // Native pnpm staging returns an object keyed by package name, not an array.
+      const json = getLastJsonObjectFromString(stdout);
+      const value =
+        json && typeof json === "object" && !Array.isArray(json)
+          ? json[release.name]
+          : undefined;
+      const stageId =
+        value &&
+        typeof value === "object" &&
+        "stageId" in value &&
+        typeof value.stageId === "string"
+          ? value.stageId
+          : undefined;
+      return {
+        ...resultBase,
+        result: "success",
+        stageId,
+      };
+    }
     return {
       ...resultBase,
-      result: "published",
+      result: "success",
     };
   }
 
@@ -199,22 +248,36 @@ export const publish: PublishTool["publish"] = async ({
     };
   }
 
-  // let the npm error handler take care of any other non-json error, as pnpm 10 delegates publishing to npm
-  // TODO: after dropping pnpm 10 support stop delegating to npm and handle all errors here instead
   if (!isPnpmPublishError(json)) {
-    return npm.handlePublishError(resultBase, json, stderr || stdout);
-  }
+    // pnpm 10 delegates registry publishing to npm, but errors that happen
+    // before that delegation, such as lifecycle failures, still use pnpm's
+    // error shape. Only send non-pnpm output to npm's error handler.
+    if (options.major <= 10) {
+      return npm.handlePublishError(resultBase, json, stderr || stdout, stage);
+    }
 
-  if (isAlreadyPublishedError(json.error.message)) {
-    // we don't need to log anything here, it just turned out the version was already published so we gracefully exit the publish process
     return {
       ...resultBase,
-      result: "failed:already-published",
-      code: json.error.code,
+      result: "failed",
+      message: stderr || stdout || undefined,
     };
   }
 
   const message = json.error.message.trim();
+
+  if (
+    (!stage && isAlreadyPublishedError(json.error.message)) ||
+    (stage &&
+      json.error.code === "E409" &&
+      isStageConflictError(json.error.message))
+  ) {
+    return {
+      ...resultBase,
+      result: "failed:already-done",
+      code: json.error.code,
+      message: message || undefined,
+    };
+  }
 
   if (json.error.code === "ERR_PNPM_OTP_NON_INTERACTIVE") {
     return {
@@ -233,4 +296,4 @@ export const publish: PublishTool["publish"] = async ({
     code: json.error.code,
     message: message || undefined,
   };
-};
+}

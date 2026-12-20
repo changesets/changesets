@@ -39,7 +39,7 @@ function normalizeOptions(
         ? v.map(String)
         : [
             // those won't actually be objects and we want to stringify other primitive types
-            // eslint-disable-next-line @typescript-eslint/no-base-to-string
+            // oxlint-disable-next-line typescript/no-base-to-string
             String(v),
           ];
       options[key] = values.flatMap((value) =>
@@ -110,6 +110,10 @@ cli
     "--snapshot-prerelease-template <template>",
     "Template for snapshot prerelease",
   )
+  .option(
+    "--allow-no-changes",
+    "Exit with code 0 instead of 1 if there are no changesets",
+  )
   .action(async (options) => {
     normalizeOptions(options, { array: ["ignore"] });
     const { version } = await import("./commands/version/index.ts");
@@ -124,6 +128,7 @@ cli
   .option("--tag <name>", "Publish with the given npm dist-tag")
   .option("--from-pack-dir <dir>", "Publish from a packed output directory")
   .option("--git-tag", "Create a git tag for the release", { default: true })
+  .option("--stage", "Stage packages for approval instead of publishing")
   .action(async (options) => {
     withEnvOptions(normalizeOptions(options));
     const { publish } = await import("./commands/publish/index.ts");
@@ -165,6 +170,10 @@ cli
   .option("--since <branch>", "Show changesets since the provided git ref")
   .option("-v, --verbose", "Show more information about the changesets")
   .option("-o, --output <file>", "Output the status as JSON to a file")
+  .option(
+    "--allow-no-changes",
+    "Exit with code 0 instead of 1 if there are no changesets",
+  )
   .action(async (options) => {
     withEnvOptions(normalizeOptions(options));
     const { status } = await import("./commands/status/index.ts");

@@ -39,7 +39,7 @@ export async function getCommitInfo(
   });
   if (data == null) return;
 
-  const pr = data?.associatedPullRequests?.nodes?.sort((a, b) => {
+  const pr = data.associatedPullRequests?.nodes?.toSorted((a, b) => {
     if (a.mergedAt == null && b.mergedAt == null) {
       return 0;
     }
