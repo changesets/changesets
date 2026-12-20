@@ -11,8 +11,8 @@ Contributions of any size and skill level are welcomed. Whether a typo is fixed,
 ### Prerequisites
 
 ```javascript
-node: "^22.11 || ^24 || >=26"
-pnpm: "^11.5.x"
+node: "^22.11 || ^24 || >=26";
+pnpm: "^11.5.x";
 ```
 
 The use of [Corepack](https://nodejs.org/api/corepack.html) is recommended to manage pnpm automatically, since the exact version is pinned in `package.json`.
@@ -63,13 +63,7 @@ All tests are run once by running:
 pnpm test run
 ```
 
-TypeScript checks are run across the workspace by running:
-
-```shell
-pnpm types:check
-```
-
-ESLint is run by running:
+Linting is run by running:
 
 ```shell
 pnpm lint
@@ -169,8 +163,8 @@ If a single test case is to be run, the `it` or `describe` functions must be pos
 
 ```javascript
 describe.only("description", () => {
-  it.only("description", () => {})
-})
+  it.only("description", () => {});
+});
 ```
 
 ### Test utilities
@@ -184,15 +178,13 @@ Helpers for creating temporary project fixtures are provided by the internal `@c
 
 ## Code Style
 
-Formatting is handled by [oxfmt](https://github.com/nicolo-ribaudo/oxfmt) and linting is handled by [ESLint](https://eslint.org/). Both are enforced in CI.
+Formatting is handled by [Oxfmt](https://oxc.rs/docs/guide/usage/formatter) and linting is handled by [Oxlint](https://oxc.rs/docs/guide/usage/linter). Both are enforced in CI.
 
 Conventions to be followed:
 
 - **ESM** is used exclusively.
 - Explicit **`.ts` extensions** are used in import paths.
 - Barrel `index.ts` re-exports are avoided unless required by the public API.
-
-TypeScript is checked across the whole workspace by running `pnpm types:check`.
 
 ## Adding a Changeset
 
@@ -208,7 +200,7 @@ Changesets are not needed for documentation edits, test-only changes, or interna
 
 ## Branches
 
-Active development for the current major version is performed on the `main` branch. 
+Active development for the current major version is performed on the `main` branch.
 
 When features for a new major version are developed, they are targeted at the `next` branch, while updates for the current major continue to be received on `main`.
 
@@ -218,7 +210,7 @@ Releases are handled automatically by Changesets. A branch named `changeset-rele
 
 ## Pull Requests
 
-The `main` branch must be targeted for both bug fixes and new features unless a new major version is targeted at the `next` branch. CI checks must be passed before merging is allowed. The checks included are: build, tests on Node 22 / 24 / 26, TypeScript type-checking, ESLint, and formatting. It is recommended to run `pnpm check-all` before committing.
+The `main` branch must be targeted for both bug fixes and new features unless a new major version is targeted at the `next` branch. CI checks must be passed before merging is allowed. The checks included are: build, tests on Node 22 / 24 / 26, linting, and formatting. It is recommended to run `pnpm check-all` before committing.
 
 ## For Maintainers
 
