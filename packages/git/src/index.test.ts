@@ -511,7 +511,6 @@ describe("git", { tags: ["slow"] }, () => {
         const commits = await getCommitsThatAddFiles(["c.js"], { cwd: clone });
         expect(commits).toEqual([originalCommit]);
       });
-      
       it("reads the SHA of a file-add when a renamed file returns to an earlier name", async () => {
         const cwd = await gitdir({});
         await outputFile(path.join(cwd, "z.js"), 'export default "z"');

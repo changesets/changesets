@@ -162,7 +162,7 @@ export async function getCommitsThatAddFiles(
 
     // To collect commits without parents (usually because they're absent from
     // a shallow clone).
-    const commitsWithMissingParents: { path: string; commitSha: string }[] = [];
+    const commitsWithMissingParents = [];
 
     for (const info of commitInfos) {
       if (info.commitSha) {
