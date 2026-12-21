@@ -1,17 +1,24 @@
 import c from "@changesets/color";
 import * as git from "@changesets/git";
-import type { Packages } from "@changesets/types";
-import { buildGitTag, splitByTagStatus } from "../../utils/gitTags.ts";
+import type { Config, Packages } from "@changesets/types";
+import {
+  buildGitTag,
+  getGitTagFormat,
+  splitByTagStatus,
+  type GitTagFormat,
+} from "../../utils/gitTags.ts";
 import type { OutputReporter } from "../../utils/output.ts";
 import type { TagReleaseEntry } from "../publish-plan/getPublishPlan.ts";
 
 type CreateGitTagsOptions = {
   packages: Packages;
+  config: Pick<Config, "fixed">;
   releases: TagReleaseEntry[];
   reporter?: OutputReporter;
 };
 
 type CreateGitTagsResult = {
+  format: GitTagFormat;
   tagged: TagReleaseEntry[];
   existing: TagReleaseEntry[];
 };
@@ -19,15 +26,22 @@ type CreateGitTagsResult = {
 export async function createGitTags(
   opts: CreateGitTagsOptions,
 ): Promise<CreateGitTagsResult> {
+  const format = getGitTagFormat(opts.packages, opts.config);
   const { untagged, existing } = await splitByTagStatus(
     opts.packages.rootDir,
-    opts.packages.tool,
+    format,
     opts.releases,
   );
 
   const newTags: TagReleaseEntry[] = [];
+  // with the version-only format, multiple releases share a single tag
+  const createdTags = new Set<string>();
   for (const entry of untagged) {
-    const tagName = buildGitTag(opts.packages.tool, entry);
+    const tagName = buildGitTag(format, entry);
+    if (createdTags.has(tagName)) {
+      continue;
+    }
+    createdTags.add(tagName);
     // oxlint-disable-next-line no-await-in-loop
     await git.tag(tagName, opts.packages.rootDir);
     opts.reporter?.write({
@@ -38,19 +52,17 @@ export async function createGitTags(
     newTags.push(entry);
   }
 
-  return { tagged: newTags, existing };
+  return { format, tagged: newTags, existing };
 }
 
-function buildTagMessage(tool: Packages["tool"], pkg: TagReleaseEntry) {
-  return tool.type !== "root"
+function buildTagMessage(format: GitTagFormat, pkg: TagReleaseEntry) {
+  return format === "package"
     ? `${c.blue(pkg.name)}@${c.green(pkg.version)}`
     : c.cyan(`v${pkg.version}`);
 }
 
-export function formatGitTagResults(
-  tool: Packages["tool"],
-  results: CreateGitTagsResult,
-): string {
+export function formatGitTagResults(results: CreateGitTagsResult): string {
+  const { format } = results;
   if (results.tagged.length === 0 && results.existing.length === 0) {
     return "Created git tags.";
   }
@@ -59,13 +71,17 @@ export function formatGitTagResults(
   if (results.tagged.length !== 0) {
     lines.push(
       "Created git tags:",
-      ...results.tagged.map((entry) => `- ${buildTagMessage(tool, entry)}`),
+      ...new Set(
+        results.tagged.map((entry) => `- ${buildTagMessage(format, entry)}`),
+      ),
     );
   }
   if (results.existing.length !== 0) {
     lines.push(
       "Skipped tags (already exist):",
-      ...results.existing.map((entry) => `- ${buildTagMessage(tool, entry)}`),
+      ...new Set(
+        results.existing.map((entry) => `- ${buildTagMessage(format, entry)}`),
+      ),
     );
   }
 
