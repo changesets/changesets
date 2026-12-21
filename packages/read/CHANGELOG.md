@@ -1,5 +1,12 @@
 # @changesets/read
 
+## 1.1.1
+
+### Patch Changes
+
+- Updated dependencies [[`f7561c3`](https://github.com/changesets/changesets/commit/f7561c3ad954f41558a17ad780d124349bf562c8), [`808bb6e`](https://github.com/changesets/changesets/commit/808bb6e477f7c5f0da7022d42d6b1a404d6f998a)]:
+  - @changesets/git@4.0.3
+
 ## 1.1.0
 
 ### Minor Changes
