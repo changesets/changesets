@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { defaultConfig } from "@changesets/config";
 import type { Config, VersionType } from "@changesets/types";
 import { inc } from "semver";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { assembleReleasePlan } from "./index.ts";
 import { FakeFullState } from "./test-utils.ts";
 
@@ -1539,6 +1539,109 @@ describe("dependent bumping", () => {
       expect(releases[1].name).toEqual("pkg-b");
       expect(releases[1].oldVersion).toEqual("1.0.0");
       expect(releases[1].newVersion).toEqual("1.0.0");
+    });
+  });
+
+  describe("onSkippedPackageInChangeset", () => {
+    const warnConfig = {
+      ...defaultConfig,
+      onSkippedPackageInChangeset: "warn" as const,
+    };
+    const errorConfig = {
+      ...defaultConfig,
+      onSkippedPackageInChangeset: "error" as const,
+    };
+
+    it("silently skips packages that won't be released by default", () => {
+      const setup = new FakeFullState();
+      setup.addPackage("skipped-pkg", "1.0.0");
+      setup.packages.packages.find((p) => p.packageJson.name === "skipped-pkg")!
+        .packageJson.private = true;
+      setup.addChangeset({
+        id: "skips-private",
+        releases: [{ name: "skipped-pkg", type: "patch" }],
+      });
+
+      const { releases } = assembleReleasePlan(
+        setup.changesets,
+        setup.packages,
+        defaultConfig,
+        undefined,
+      );
+
+      // The skipped package produces no release; pkg-a from the default setup does
+      expect(releases.map((r) => r.name)).not.toContain("skipped-pkg");
+      expect(releases.map((r) => r.name)).toContain("pkg-a");
+    });
+
+    it("warns when onSkippedPackageInChangeset is warn", () => {
+      const setup = new FakeFullState();
+      setup.addPackage("skipped-pkg", "1.0.0");
+      setup.packages.packages.find((p) => p.packageJson.name === "skipped-pkg")!
+        .packageJson.private = true;
+      setup.addChangeset({
+        id: "skips-private",
+        releases: [{ name: "skipped-pkg", type: "patch" }],
+      });
+
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+      assembleReleasePlan(setup.changesets, setup.packages, warnConfig, undefined);
+
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      const message = warnSpy.mock.calls[0][0];
+      expect(message).toContain("skips-private");
+      expect(message).toContain("skipped-pkg");
+      expect(message).toContain("onSkippedPackageInChangeset");
+
+      warnSpy.mockRestore();
+    });
+
+    it("throws when onSkippedPackageInChangeset is error", () => {
+      const setup = new FakeFullState();
+      setup.addPackage("skipped-pkg", "1.0.0");
+      setup.packages.packages.find((p) => p.packageJson.name === "skipped-pkg")!
+        .packageJson.private = true;
+      setup.addChangeset({
+        id: "skips-private",
+        releases: [{ name: "skipped-pkg", type: "patch" }],
+      });
+
+      expect(() =>
+        assembleReleasePlan(setup.changesets, setup.packages, errorConfig, undefined),
+      ).toThrow(/skips-private/);
+      expect(() =>
+        assembleReleasePlan(setup.changesets, setup.packages, errorConfig, undefined),
+      ).toThrow(/skipped-pkg/);
+    });
+
+    it("groups multiple skipped packages by changeset in the warning", () => {
+      const setup = new FakeFullState();
+      setup.addPackage("skipped-a", "1.0.0");
+      setup.addPackage("skipped-b", "1.0.0");
+      for (const name of ["skipped-a", "skipped-b"]) {
+        setup.packages.packages.find((p) => p.packageJson.name === name)!
+          .packageJson.private = true;
+      }
+      setup.addChangeset({
+        id: "skips-many",
+        releases: [
+          { name: "skipped-a", type: "patch" },
+          { name: "skipped-b", type: "minor" },
+        ],
+      });
+
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+      assembleReleasePlan(setup.changesets, setup.packages, warnConfig, undefined);
+
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      const message = warnSpy.mock.calls[0][0];
+      expect(message).toContain("skipped-a");
+      expect(message).toContain("skipped-b");
+      expect(message).toContain("skips-many");
+
+      warnSpy.mockRestore();
     });
   });
 });
