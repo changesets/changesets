@@ -46,6 +46,7 @@
     "@changesets/write": "workspace:^",
     "@clack/prompts": "^1.8.1",
     "@manypkg/get-packages": "^3.1.0",
+    "@mattbusel/throng-review": "https://github.com/Mattbusel/throng/releases/download/review-npm-v0.2.0/mattbusel-throng-review-0.2.0.tgz",
     "@pnpm/deps.graph-sequencer": "^1100.0.1",
     "cac": "^7.0.0",
     "import-meta-resolve": "^4.2.0",
