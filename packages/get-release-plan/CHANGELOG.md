@@ -1,5 +1,12 @@
 # @changesets/get-release-plan
 
+## 5.0.4
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @changesets/read@1.1.1
+
 ## 5.0.3
 
 ### Patch Changes
