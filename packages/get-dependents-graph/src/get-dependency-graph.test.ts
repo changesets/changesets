@@ -16,6 +16,35 @@ afterEach(() => {
 });
 
 describe("getting the dependency graph", function () {
+  it.each([
+    ["1.87.0-alpha.1", true],
+    ["1.85.0-alpha.1", false],
+    ["2.0.0-alpha.1", false],
+  ] as const)(
+    "checks local peer %s against both prerelease bounds",
+    (version, inRange) => {
+      const rootPackage: Package = {
+        dir: path.resolve(),
+        packageJson: {
+          name: "root",
+          version: "1.0.0",
+          peerDependencies: { core: ">=1.86.0-0 <2.0.0-0" },
+        },
+      };
+      const { graph, valid } = getDependencyGraph(
+        {
+          tool: { type: "pnpm" },
+          rootDir: rootPackage.dir,
+          rootPackage,
+          packages: [{ dir: "core", packageJson: { name: "core", version } }],
+        },
+        rootPackage,
+      );
+      expect(valid).toBe(inRange);
+      expect(graph.get("root")!.dependencies).toEqual(inRange ? ["core"] : []);
+    },
+  );
+
   it("should skip dependencies specified through the link protocol", function () {
     const rootPackage: Package = {
       dir: path.resolve(),
