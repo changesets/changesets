@@ -76,7 +76,7 @@ async function getCommitThatAddsFile(
     short,
     from = "HEAD",
   }: { cwd: string; short?: boolean; from?: string },
-): Promise<{ path: string; commitSha?: string; parentSha?: string }> {
+): Promise<{ path: string; commitSha: string; parentSha?: string }> {
   const [commitSha, parentSha] = (
     await exec(
       "git",
