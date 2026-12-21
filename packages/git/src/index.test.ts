@@ -56,6 +56,22 @@ async function renameFileAndCommit(fileA: string, fileB: string, cwd: string) {
   await commit(`rename file ${fileA} to ${fileB}`, cwd);
 }
 
+async function gitdirWithRemoteTag(tagStr: string) {
+  const remote = await testdir();
+  await exec("git", ["init", "--bare"], { nodeOptions: { cwd: remote } });
+
+  const cwd = await gitdir({ "a.js": 'export default "a"' });
+  await exec("git", ["remote", "add", "origin", remote], {
+    nodeOptions: { cwd },
+  });
+  await tag(tagStr, cwd);
+  await exec("git", ["push", "origin", tagStr], {
+    nodeOptions: { cwd },
+  });
+
+  return cwd;
+}
+
 describe("git", { tags: ["slow"] }, () => {
   describe("getDivergedCommit", () => {
     it("should return same commit when branches have not diverged", async () => {
@@ -1221,22 +1237,6 @@ describe("git", { tags: ["slow"] }, () => {
     it("should read the remotes of the repository given by cwd when GIT_DIR points at another repository", async () => {
       // an inherited `GIT_DIR` would otherwise win over `cwd` and resolve `origin` in that
       // repository instead
-      const gitdirWithRemoteTag = async (tagStr: string) => {
-        const remote = await testdir();
-        await exec("git", ["init", "--bare"], { nodeOptions: { cwd: remote } });
-
-        const cwd = await gitdir({ "a.js": 'export default "a"' });
-        await exec("git", ["remote", "add", "origin", remote], {
-          nodeOptions: { cwd },
-        });
-        await tag(tagStr, cwd);
-        await exec("git", ["push", "origin", tagStr], {
-          nodeOptions: { cwd },
-        });
-
-        return cwd;
-      };
-
       const cwd = await gitdirWithRemoteTag("v1.0.0");
       const otherRepo = await gitdirWithRemoteTag("v2.0.0");
 
