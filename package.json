@@ -17,7 +17,6 @@
   },
   "type": "module",
   "scripts": {
-    "postinstall": "manypkg check",
     "bootstrap": "pnpm install --filter=!@changesets/e2e",
     "bootstrap:e2e": "pnpm install --filter=@changesets/e2e...",
     "build": "tsdown",
@@ -42,19 +41,18 @@
     "@changesets/changelog-github": "workspace:*",
     "@changesets/cli": "workspace:*",
     "@e18e/eslint-plugin": "0.8.1",
-    "@manypkg/cli": "^0.25.1",
     "@tsconfig/node22": "22.0.7",
-    "@types/node": "^26.6.5",
-    "@types/semver": "^7.8.0",
-    "@vitest/coverage-v8": "5.1.1",
-    "lint-staged": "^17.6.0",
-    "oxfmt": "0.79.0",
-    "oxlint": "1.94.0",
-    "pkg-pr-new": "^0.0.93",
-    "publint": "^0.3.25",
+    "@types/node": "26.6.11",
+    "@types/semver": "7.8.0",
+    "@vitest/coverage-v8": "5.1.2",
+    "lint-staged": "17.6.3",
+    "oxfmt": "0.81.0",
+    "oxlint": "1.96.0",
+    "pkg-pr-new": "0.0.95",
+    "publint": "0.3.25",
     "tsdown": "0.23.7",
-    "tsrs": "7.1.0-beta.tsrs4",
-    "vitest": "5.1.1"
+    "tsrs": "7.1.0-beta.tsrs7",
+    "vitest": "5.1.2"
   },
   "lint-staged": {
     "*.{js,jsx,mjs,cjs,ts,tsx,mts,cts,json,json5,yaml,yml,css,scss,md}": [

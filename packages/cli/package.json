@@ -52,14 +52,13 @@
     "launch-editor": "^2.14.2",
     "package-manager-detector": "^1.6.0",
     "semver": "^7.8.1",
-    "tinyexec": "^1.3.1"
+    "tinyexec": "catalog:loose"
   },
   "devDependencies": {
     "@changesets/color": "workspace:^",
     "@changesets/test-utils": "workspace:*",
-    "@types/semver": "^7.8.0",
-    "human-id": "^4.2.2",
-    "outdent": "^0.8.0"
+    "human-id": "4.2.2",
+    "outdent": "catalog:"
   },
   "engines": {
     "node": "^22.11 || ^24 || >=26",
