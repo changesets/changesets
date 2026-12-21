@@ -64,15 +64,18 @@ export async function getDivergedCommit(cwd: string, ref: string) {
 // very slow on git 2.56 in blobless clones (it lazily fetches most of the tree
 // for each lookup, see #2364). Instead we find the add with renames turned off
 // and then check for a rename only on that single commit, following the chain
-// back if one is found. This returns the same commit as `--follow` did.
+// Find the commit that added `gitPath` without `git log --follow`, which runs
+// rename detection against the whole parent tree for every lookup. That gets
+// slow, especially in blobless clones on git 2.56 where it lazily fetches most
+// of the tree (see #2364). Instead, find the add with renames off, then check
+// for a rename only on that commit and follow the chain back.
 async function getCommitThatAddsFile(
   gitPath: string,
   {
     cwd,
     short,
     from = "HEAD",
-    seen = new Set<string>(),
-  }: { cwd: string; short?: boolean; from?: string; seen?: Set<string> },
+  }: { cwd: string; short?: boolean; from?: string },
 ): Promise<{ path: string; commitSha?: string; parentSha?: string }> {
   const [commitSha, parentSha] = (
     await exec(
@@ -100,10 +103,9 @@ async function getCommitThatAddsFile(
   // No commit (file never added on this history) or no parent (we hit the
   // boundary of a shallow clone, so we cannot look for a rename yet). In the
   // shallow case the caller deepens the clone and retries.
-  if (!commitSha || !parentSha || seen.has(gitPath)) {
+  if (!commitSha || !parentSha) {
     return info;
   }
-  seen.add(gitPath);
 
   // Only the first parent matters for the add; a merge cannot add a file on
   // its own.
@@ -130,7 +132,6 @@ async function getCommitThatAddsFile(
     cwd,
     short,
     from: parent,
-    seen,
   });
   return earlier.commitSha ? { ...earlier, path: gitPath } : info;
 }
@@ -170,10 +171,7 @@ export async function getCommitsThatAddFiles(
           // Therefore we know that the commit is legitimate and isn't simply the boundary of a shallow clone.
           map.set(info.path, info.commitSha);
         } else {
-          commitsWithMissingParents.push({
-            path: info.path,
-            commitSha: info.commitSha,
-          });
+          commitsWithMissingParents.push(info);
         }
       } else {
         // No commit for this file, which indicates it doesn't exist.
