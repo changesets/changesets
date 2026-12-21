@@ -5,7 +5,10 @@ import semverPrerelease from "semver/functions/prerelease.js";
 import semverSatisfies from "semver/functions/satisfies.js";
 import validRange from "semver/ranges/valid.js";
 import type { EditJsonOperation } from "./edit-json.ts";
-import { shouldUpdateDependencyBasedOnConfig } from "./utils.ts";
+import {
+  findDependency,
+  shouldUpdateDependencyBasedOnConfig,
+} from "./utils.ts";
 
 const DEPENDENCY_TYPES = [
   "dependencies",
@@ -46,7 +49,10 @@ export function getDependencyVersionEdits(
           continue;
         }
 
-        let depCurrentVersion = deps[name];
+        const dependency = findDependency(deps, name);
+        if (!dependency) continue;
+
+        let depCurrentVersion = dependency.versionRange;
         if (
           !depCurrentVersion ||
           depCurrentVersion.startsWith("file:") ||
@@ -105,7 +111,10 @@ export function getDependencyVersionEdits(
             ? newVersion
             : getNewDependencyRange(depCurrentVersion, newVersion, type);
           if (usesWorkspaceRange) newNewRange = `workspace:${newNewRange}`;
-          pkgJsonEdits.push({ keys: [depType, name], value: newNewRange });
+          pkgJsonEdits.push({
+            keys: [depType, dependency.key],
+            value: `${dependency.aliasPrefix}${newNewRange}`,
+          });
         }
       }
     }

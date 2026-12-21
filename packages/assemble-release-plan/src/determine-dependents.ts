@@ -190,7 +190,10 @@ function getDependencyVersionRanges(
     versionRange: string;
   }[] = [];
   for (const type of DEPENDENCY_TYPES) {
-    let versionRange = dependentPkgJSON[type]?.[dependencyRelease.name];
+    let versionRange = getDependencyVersionRange(
+      dependentPkgJSON[type],
+      dependencyRelease.name,
+    );
     if (!versionRange) continue;
 
     if (versionRange.startsWith("workspace:")) {
@@ -225,4 +228,19 @@ function getDependencyVersionRanges(
     });
   }
   return dependencyVersionRanges;
+}
+
+// e.g. `"foo": "npm:@scope/bar@^1.0.0"` is a dependency on `@scope/bar`
+const npmAliasRegex = /^npm:((?:@[^/]+\/)?[^@]+)@(.+)$/;
+
+function getDependencyVersionRange(
+  dependencies: { [key: string]: string } | undefined,
+  name: string,
+): string | undefined {
+  for (const [depName, versionRange] of Object.entries(dependencies ?? {})) {
+    const alias = npmAliasRegex.exec(versionRange);
+    if (alias ? alias[1] === name : depName === name) {
+      return alias ? alias[2] : versionRange;
+    }
+  }
 }
