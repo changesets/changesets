@@ -22,7 +22,7 @@
   },
   "devDependencies": {
     "outdent": "^0.8.0",
-    "valibot": "^1.5.0"
+    "valibot": "^1.6.0"
   },
   "engines": {
     "node": "^22.11 || ^24 || >=26"
