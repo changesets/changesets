@@ -981,7 +981,7 @@ pkg-a@1.0.0
 ◒  Publishing packages
 Some packages failed to publish:
 pkg-a@1.0.0
-└ YN0041: Invalid OTP token
+└ YN0033: The registry requires additional authentication, but Yarn is not running in an interactive terminal
 🦋 Exited with code 1
 
 "
