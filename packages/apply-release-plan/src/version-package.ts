@@ -1,5 +1,12 @@
 import type { ComprehensiveRelease, PackageJSON } from "@changesets/types";
-import { increment, isPrerelease, isValidRange, parseRange, satisfies } from "verkit";
+import {
+  increment,
+  isPrerelease, 
+  isValidRange,
+  parseRange,
+  rangeToComparators,
+  satisfies,
+} from "verkit";
 import type { EditJsonOperation } from "./edit-json.ts";
 import { shouldUpdateDependencyBasedOnConfig } from "./utils.ts";
 
@@ -115,7 +122,7 @@ function getNewDependencyRange(
   newVersion: string,
   releaseType: "major" | "minor" | "patch",
 ) {
-  const comparatorSets = parseRange(versionRange).set;
+  const comparatorSets = rangeToComparators(versionRange);
   // A union has multiple comparator sets and cannot be rewritten as one bounded range.
   const comparators = comparatorSets.length === 1 ? comparatorSets[0] : [];
 
