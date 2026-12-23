@@ -1,9 +1,5 @@
 import type { ComprehensiveRelease, PackageJSON } from "@changesets/types";
-import Range from "semver/classes/range.js";
-import semverInc from "semver/functions/inc.js";
-import semverPrerelease from "semver/functions/prerelease.js";
-import semverSatisfies from "semver/functions/satisfies.js";
-import validRange from "semver/ranges/valid.js";
+import { increment, isPrerelease, isValidRange, parseRange, satisfies } from "verkit";
 import type { EditJsonOperation } from "./edit-json.ts";
 import { shouldUpdateDependencyBasedOnConfig } from "./utils.ts";
 
@@ -71,7 +67,7 @@ export function getDependencyVersionEdits(
         if (
           !usesWorkspaceRange &&
           (bumpVersionsWithWorkspaceProtocolOnly ||
-            validRange(depCurrentVersion) == null)
+            !isValidRange(depCurrentVersion))
         ) {
           continue;
         }
@@ -85,7 +81,7 @@ export function getDependencyVersionEdits(
             workspaceDepVersion === "*" ||
             workspaceDepVersion === "^" ||
             workspaceDepVersion === "~" ||
-            validRange(workspaceDepVersion) == null
+            !isValidRange(workspaceDepVersion)
           ) {
             continue;
           }
@@ -96,10 +92,10 @@ export function getDependencyVersionEdits(
           // we don't want to change these versions because they will match
           // any version and if someone makes the range that
           // they probably want it to stay like that...
-          new Range(depCurrentVersion).range !== "" ||
+          parseRange(depCurrentVersion).range !== "" ||
           // ...unless the current version of a dependency is a prerelease (which doesn't satisfy x/X/*)
           // leaving those as is would leave the package in a non-installable state (wrong dep versions would get installed)
-          semverPrerelease(newVersion) != null
+          isPrerelease(newVersion)
         ) {
           let newNewRange = snapshot
             ? newVersion
@@ -119,7 +115,7 @@ function getNewDependencyRange(
   newVersion: string,
   releaseType: "major" | "minor" | "patch",
 ) {
-  const comparatorSets = new Range(versionRange).set;
+  const comparatorSets = parseRange(versionRange).set;
   // A union has multiple comparator sets and cannot be rewritten as one bounded range.
   const comparators = comparatorSets.length === 1 ? comparatorSets[0] : [];
 
@@ -138,8 +134,8 @@ function getNewDependencyRange(
 
     if (lowerBound && upperBound) {
       let newUpperBound = upperBound.value;
-      if (!semverSatisfies(newVersion, newUpperBound)) {
-        newUpperBound = `<${semverInc(newVersion, releaseType)}`;
+      if (!satisfies(newVersion, newUpperBound)) {
+        newUpperBound = `<${increment(newVersion, releaseType)}`;
       }
 
       return comparators[0] === lowerBound
