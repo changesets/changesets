@@ -1,7 +1,7 @@
 import type { ComprehensiveRelease, PackageJSON } from "@changesets/types";
 import {
   increment,
-  isPrerelease, 
+  isPrerelease,
   isValidRange,
   normalizeRange,
   parseRange,
@@ -94,7 +94,10 @@ export function getDependencyVersionEdits(
           }
           depCurrentVersion = workspaceDepVersion;
         }
-        if (normalizeRange(depCurrentVersion) !== "*" || isPrerelease(newVersion)) {
+        if (
+          normalizeRange(depCurrentVersion) !== "*" ||
+          isPrerelease(newVersion)
+        ) {
           let newNewRange = snapshot
             ? newVersion
             : getNewDependencyRange(depCurrentVersion, newVersion, type);

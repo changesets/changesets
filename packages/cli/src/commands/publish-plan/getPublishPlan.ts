@@ -144,8 +144,7 @@ ${response.error.message || "Unknown error"}
             // when the latest tag is not auto-assigned we can simply use the configured pre tag
             response.info["dist-tags"].latest &&
             response.info.versions.every(
-              (version: string) =>
-                getPrerelease(version)?.[0] === preState.tag,
+              (version: string) => getPrerelease(version)?.[0] === preState.tag,
             )
           ) {
             publishedState = "only-pre";

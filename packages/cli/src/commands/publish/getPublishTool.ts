@@ -1,7 +1,7 @@
 import type { Packages } from "@changesets/types";
 import { detect } from "package-manager-detector/detect";
-import { satisfies } from "verkit";
 import { exec } from "tinyexec";
+import { satisfies } from "verkit";
 import * as npm from "../../lib/npm.ts";
 import * as pnpm from "../../lib/pnpm.ts";
 import type { PublishTool } from "../../lib/types.ts";
