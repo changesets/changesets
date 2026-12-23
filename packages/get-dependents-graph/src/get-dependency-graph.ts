@@ -1,7 +1,7 @@
 import path from "node:path";
 import c from "@changesets/color";
 import type { Package, Packages, PackageJSON } from "@changesets/types";
-import { parseRange } from "verkit";
+import { parseRange, satisfies } from "verkit";
 
 const DEPENDENCY_TYPES = [
   "dependencies",
@@ -133,7 +133,7 @@ export function getDependencyGraph(
 
       const range = getValidRange(depRange);
 
-      if ((range && !range.test(expected)) || isProtocolRange(depRange)) {
+      if ((range && !satisfies(expected, range)) || isProtocolRange(depRange)) {
         valid = false;
         // TODO: replace with returning errors/warnings
         console.error(
