@@ -1,7 +1,7 @@
 import type { Packages } from "@changesets/types";
 import { detect } from "package-manager-detector/detect";
-import semverSatisfies from "semver/functions/satisfies.js";
 import { exec } from "tinyexec";
+import { satisfies } from "verkit";
 import * as npm from "../../lib/npm.ts";
 import * as pnpm from "../../lib/pnpm.ts";
 import type { PublishTool } from "../../lib/types.ts";
@@ -43,7 +43,7 @@ export async function getPublishTool(
         : packageManager === "yarn"
           ? "4.16.0"
           : "11.15.0";
-    if (!semverSatisfies(version!, `>=${minimum}`)) {
+    if (!satisfies(version!, `>=${minimum}`)) {
       throw new Error(
         `Staged publishing requires ${packageManager} >=${minimum}. Upgrade ${packageManager} or use --no-stage for ordinary publishing.`,
       );

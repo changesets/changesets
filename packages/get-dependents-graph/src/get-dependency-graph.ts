@@ -1,7 +1,7 @@
 import path from "node:path";
 import c from "@changesets/color";
 import type { Package, Packages, PackageJSON } from "@changesets/types";
-import Range from "semver/classes/range.js";
+import { parseRange, satisfies } from "verkit";
 
 const DEPENDENCY_TYPES = [
   "dependencies",
@@ -46,7 +46,7 @@ const getValidRange = (potentialRange: string) => {
   }
 
   try {
-    return new Range(potentialRange);
+    return parseRange(potentialRange);
   } catch {
     return null;
   }
@@ -133,7 +133,7 @@ export function getDependencyGraph(
 
       const range = getValidRange(depRange);
 
-      if ((range && !range.test(expected)) || isProtocolRange(depRange)) {
+      if ((range && !satisfies(expected, range)) || isProtocolRange(depRange)) {
         valid = false;
         // TODO: replace with returning errors/warnings
         console.error(

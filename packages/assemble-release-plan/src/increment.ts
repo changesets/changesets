@@ -1,4 +1,4 @@
-import semverInc from "semver/functions/inc.js";
+import { increment } from "verkit";
 import type { InternalRelease, PreInfo } from "./types.ts";
 import { mapGetOrThrowInternal } from "./utils.ts";
 
@@ -10,7 +10,7 @@ export function incrementVersion(
     return release.oldVersion;
   }
 
-  let version = semverInc(release.oldVersion, release.type)!;
+  let version = increment(release.oldVersion, release.type)!;
   if (preInfo != null && preInfo.state.mode !== "exit") {
     const preVersion = mapGetOrThrowInternal(
       preInfo.preVersions,
