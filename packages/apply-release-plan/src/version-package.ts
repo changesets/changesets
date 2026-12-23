@@ -3,8 +3,8 @@ import {
   increment,
   isPrerelease, 
   isValidRange,
+  normalizeRange,
   parseRange,
-  rangeToComparators,
   satisfies,
 } from "verkit";
 import type { EditJsonOperation } from "./edit-json.ts";
@@ -94,16 +94,7 @@ export function getDependencyVersionEdits(
           }
           depCurrentVersion = workspaceDepVersion;
         }
-        if (
-          // an empty string is the normalised version of x/X/*
-          // we don't want to change these versions because they will match
-          // any version and if someone makes the range that
-          // they probably want it to stay like that...
-          parseRange(depCurrentVersion).range !== "" ||
-          // ...unless the current version of a dependency is a prerelease (which doesn't satisfy x/X/*)
-          // leaving those as is would leave the package in a non-installable state (wrong dep versions would get installed)
-          isPrerelease(newVersion)
-        ) {
+        if (normalizeRange(depCurrentVersion) !== "*" || isPrerelease(newVersion)) {
           let newNewRange = snapshot
             ? newVersion
             : getNewDependencyRange(depCurrentVersion, newVersion, type);
@@ -122,7 +113,7 @@ function getNewDependencyRange(
   newVersion: string,
   releaseType: "major" | "minor" | "patch",
 ) {
-  const comparatorSets = rangeToComparators(versionRange);
+  const comparatorSets = parseRange(versionRange).sets;
   // A union has multiple comparator sets and cannot be rewritten as one bounded range.
   const comparators = comparatorSets.length === 1 ? comparatorSets[0] : [];
 
