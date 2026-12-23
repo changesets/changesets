@@ -91,7 +91,7 @@ export function determineDependents({
                 releases.get(dependent)!.type === "none") &&
               (config.___experimentalUnsafeOptions_WILL_CHANGE_IN_PATCH
                 .updateInternalDependents === "always" ||
-                !isValidRange(
+                !satisfies(
                   incrementVersion(nextRelease, preInfo),
                   versionRange,
                 ))

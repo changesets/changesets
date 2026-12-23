@@ -15,7 +15,7 @@ import type {
 import { log } from "@clack/prompts";
 import { getPackages } from "@manypkg/get-packages";
 import { graphSequencer } from "@pnpm/deps.graph-sequencer";
-import { parse } from "verkit";
+import { getPrerelease } from "verkit";
 import { npmRequestQueue } from "../../lib/common.ts";
 import { splitByTagStatus } from "../../utils/gitTags.ts";
 import { getPublishTool } from "../publish/getPublishTool.ts";
@@ -145,7 +145,7 @@ ${response.error.message || "Unknown error"}
             response.info["dist-tags"].latest &&
             response.info.versions.every(
               (version: string) =>
-                parse(version).prerelease[0] === preState.tag,
+                getPrerelease(version)?.[0] === preState.tag,
             )
           ) {
             publishedState = "only-pre";
