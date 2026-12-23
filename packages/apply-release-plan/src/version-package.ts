@@ -95,7 +95,9 @@ export function getDependencyVersionEdits(
           depCurrentVersion = workspaceDepVersion;
         }
         if (
+          // Keep wildcard ranges as-is since they already match any version...
           normalizeRange(depCurrentVersion) !== "*" ||
+          // ...unless releasing a prerelease, which needs an explicit version to stay installable.
           isPrerelease(newVersion)
         ) {
           let newNewRange = snapshot
