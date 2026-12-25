@@ -2268,6 +2268,44 @@ describe("apply release plan", () => {
       `);
     });
 
+    it.each([
+      ["with a version heading", "# pkg-a\r\n\r\n## 1.0.0\r\n\r\n- Old\r\n"],
+      ["without a version heading", "# pkg-a\r\n\r\nIntro\r\n"],
+    ])(
+      "should keep CRLF line endings in a changelog %s",
+      async (_, content) => {
+        const releasePlan = new FakeReleasePlan();
+
+        const { tempDir } = await testSetup(
+          {
+            "package.json": JSON.stringify({
+              private: true,
+              workspaces: ["packages/*"],
+            }),
+            "package-lock.json": "",
+            "packages/pkg-a/package.json": JSON.stringify({
+              name: "pkg-a",
+              version: "1.0.0",
+            }),
+            "packages/pkg-a/CHANGELOG.md": content,
+          },
+          releasePlan.getReleasePlan(),
+          {
+            ...releasePlan.config,
+            changelog: [changesetsCliChangelogPath, null],
+            format: false,
+          },
+        );
+
+        const changelog = await fs.readFile(
+          path.join(tempDir, "packages/pkg-a/CHANGELOG.md"),
+          "utf8",
+        );
+        expect(changelog).toContain("## 1.1.0\r\n");
+        expect(changelog.replaceAll("\r\n", "")).not.toContain("\n");
+      },
+    );
+
     it("should update a changelog and maintain non-version CHANGELOG intro for one package", async () => {
       const releasePlan = new FakeReleasePlan();
       const { changedFiles } = await testSetup(
