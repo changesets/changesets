@@ -325,7 +325,7 @@ async function updateChangelog(
   changelog: string,
   name: string,
 ) {
-  const templateString = `\n\n${changelog.trim()}\n`;
+  let templateString = `\n\n${changelog.trim()}\n`;
   let fileData;
 
   try {
@@ -345,6 +345,10 @@ async function updateChangelog(
     return;
   }
 
+  // keep the line endings of the existing file, e.g. CRLF checkouts on Windows
+  const eol = /\r?\n/.exec(fileData)?.[0] ?? "\n";
+  templateString = templateString.replace(/\r?\n/g, eol);
+
   // Require just 2 version numbers here, assuming `## 1.1` is a valid version heading.
   // Our version headings start with ##, we are more permissive here though.
   // Note: we also need to handle prerelease versions here but that's already covered by the regex.
@@ -354,7 +358,7 @@ async function updateChangelog(
   if (firstVersionHeaderIndex >= 0) {
     const prefix = fileData.slice(0, firstVersionHeaderIndex);
     const suffix = fileData.slice(firstVersionHeaderIndex);
-    newChangelog = prefix + templateString.trimStart() + "\n" + suffix;
+    newChangelog = prefix + templateString.trimStart() + eol + suffix;
   } else {
     const index = fileData.indexOf("\n");
     newChangelog =
