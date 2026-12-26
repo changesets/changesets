@@ -91,6 +91,18 @@ beforeEach(() => {
 });
 
 const defaultRepo = { repo: defaults.repo };
+const dependency: ModCompWithPackage = {
+  name: "pkg",
+  type: "patch",
+  oldVersion: "0.0.1",
+  newVersion: "1.0.0",
+  changesets: [],
+  dir: "/repo/pkg",
+  packageJson: {
+    name: "pkg",
+    version: "0.0.1",
+  },
+};
 
 type Opts = {
   content?: string;
@@ -145,19 +157,6 @@ describe("GITHUB_REPOSITORY", () => {
   it("uses GITHUB_REPOSITORY for dependency release lines", async () => {
     vi.stubEnv("GITHUB_REPOSITORY", defaults.repo);
 
-    const dependency: ModCompWithPackage = {
-      name: "pkg",
-      type: "patch",
-      oldVersion: "0.0.1",
-      newVersion: "1.0.0",
-      changesets: [],
-      dir: "/repo/pkg",
-      packageJson: {
-        name: "pkg",
-        version: "0.0.1",
-      },
-    };
-
     const promise = getDependencyReleaseLine(
       [createChangeset()],
       [dependency],
@@ -168,6 +167,36 @@ describe("GITHUB_REPOSITORY", () => {
         - pkg@1.0.0"
     `);
   });
+});
+
+it("fetches and links each dependency commit once in first-seen order", async () => {
+  const other = "2510048dd";
+  const line = await getDependencyReleaseLine(
+    [
+      createChangeset(),
+      { ...createChangeset({ commit: other }), id: "second" },
+      { ...createChangeset(), id: "third" },
+    ],
+    [dependency],
+    defaultRepo,
+  );
+  expect(line).toBe(
+    `- Updated dependencies [${buildMdLinks().commit}, ${buildMdLinks({ commit: other }).commit}]:\n  - pkg@1.0.0`,
+  );
+  expect(mockedGetGithubInfo.getCommitInfo).toHaveBeenCalledTimes(2);
+});
+
+it("validates metadata even for repeated dependency commits", async () => {
+  await expect(
+    getDependencyReleaseLine(
+      [
+        createChangeset(),
+        { ...createChangeset(), id: "second", metadata: { pr: "invalid" } },
+      ],
+      [dependency],
+      defaultRepo,
+    ),
+  ).rejects.toThrow("Received invalid metadata overrides");
 });
 
 describe("data overrides", () => {

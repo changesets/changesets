@@ -97,26 +97,24 @@ const changelogFunctions: ChangelogFunctions = {
     const repo = await getRepo(options);
     if (dependenciesUpdated.length === 0) return "";
 
-    const changesetLink = `- Updated dependencies [${(
-      await Promise.all(
-        changesets.map(async (cs) => {
-          verifyMetadata(cs.metadata);
+    const commits = new Set<string>();
+    for (const { commit, metadata } of changesets) {
+      verifyMetadata(metadata);
+      if (commit) commits.add(commit);
+    }
 
-          if (cs.commit) {
-            const info = await getCommitInfo({ commit: cs.commit, repo });
-            return info?.commit.markdownLink ?? `\`${cs.commit.slice(0, 7)}\``;
-          }
-        }),
-      )
-    )
-      .filter((_) => _)
-      .join(", ")}]:`;
-
-    const updatedDepenenciesList = dependenciesUpdated.map(
+    const links = await Promise.all(
+      Array.from(commits, async (commit) => {
+        const info = await getCommitInfo({ commit, repo });
+        return info?.commit.markdownLink ?? `\`${commit.slice(0, 7)}\``;
+      }),
+    );
+    const changesetLink = `- Updated dependencies [${links.join(", ")}]:`;
+    const updatedDependenciesList = dependenciesUpdated.map(
       (dependency) => `  - ${dependency.name}@${dependency.newVersion}`,
     );
 
-    return [changesetLink, ...updatedDepenenciesList].join("\n");
+    return [changesetLink, ...updatedDependenciesList].join("\n");
   },
   getReleaseLine: async (changeset, _, options) => {
     const metadata = verifyMetadata(changeset.metadata);
