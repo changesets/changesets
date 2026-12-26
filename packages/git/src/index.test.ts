@@ -202,6 +202,15 @@ describe("git", { tags: ["slow"] }, () => {
       expect(tags).toContain("test_tag");
       expect(tags).toContain("test_tag2");
     });
+
+    it("should return an empty set when the repository has no tags", async () => {
+      const cwd = await gitdir({
+        "a.js": 'export default "a"',
+      });
+
+      const tags = await getAllTags(cwd);
+      expect(tags.size).toBe(0);
+    });
   });
 
   describe("tag", () => {
