@@ -19,18 +19,22 @@ const changelogFunctions: ChangelogFunctions = {
   getDependencyReleaseLine: (changesets, dependenciesUpdated) => {
     if (dependenciesUpdated.length === 0) return "";
 
-    const changesetLinks = changesets.map(
-      (changeset) =>
-        `- Updated dependencies${
-          changeset.commit ? ` [${changeset.commit.slice(0, 7)}]` : ""
-        }`,
-    );
-
-    const updatedDependenciesList = dependenciesUpdated.map(
+    const lines = dependenciesUpdated.map(
       (dependency) => `  - ${dependency.name}@${dependency.newVersion}`,
     );
 
-    return [...changesetLinks, ...updatedDependenciesList].join("\n");
+    if (changesets.length > 0) {
+      const commits = new Set<string>();
+      for (const { commit } of changesets) {
+        if (commit) commits.add(commit);
+      }
+      const hashes = Array.from(commits, (commit) => commit.slice(0, 7));
+      lines.unshift(
+        `- Updated dependencies${hashes.length ? ` [${hashes.join(", ")}]` : ""}`,
+      );
+    }
+
+    return lines.join("\n");
   },
 };
 
