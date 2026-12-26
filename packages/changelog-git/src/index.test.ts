@@ -12,6 +12,22 @@ const dependency: ModCompWithPackage = {
   packageJson: { name: "pkg", version: "1.0.0" },
 };
 
+it.each([
+  [
+    "6464b83bc",
+    "Fix scoring\n- Keep ties",
+    "- 6464b83: Fix scoring\n  - Keep ties",
+  ],
+  [undefined, "Fix scoring", "- Fix scoring"],
+])("formats a release summary with commit %s", (commit, summary, expected) => {
+  const line = changelogFunctions.getReleaseLine(
+    { id: "score", commit, releases: [], summary },
+    "patch",
+    null,
+  );
+  expect(line).toBe(expected);
+});
+
 it("lists dependency commits once in first-seen order under a single heading", () => {
   const line = changelogFunctions.getDependencyReleaseLine(
     ["6464b83bc", "2510048dd", "6464b83bc"].map((commit, i) => ({
