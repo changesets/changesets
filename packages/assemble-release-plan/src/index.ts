@@ -163,7 +163,8 @@ export function assembleReleasePlan(
       const prev = byChangeset.get(changesetId);
       byChangeset.set(changesetId, prev ? [...prev, name] : [name]);
     }
-    const lines = Array.from(byChangeset.entries()).map(
+    const lines = Array.from(
+      byChangeset,
       ([changesetId, names]) =>
         `  - changeset "${changesetId}": ${names.join(", ")}`,
     );

@@ -1,9 +1,5 @@
 import { shouldSkipPackage } from "@changesets/should-skip-package";
-import type {
-  Config,
-  NewChangeset,
-  Package,
-} from "@changesets/types";
+import type { Config, NewChangeset, Package } from "@changesets/types";
 import type { InternalRelease } from "./types.ts";
 import { mapGetOrThrowInternal } from "./utils.ts";
 

@@ -1555,8 +1555,9 @@ describe("dependent bumping", () => {
     it("silently skips packages that won't be released by default", () => {
       const setup = new FakeFullState();
       setup.addPackage("skipped-pkg", "1.0.0");
-      setup.packages.packages.find((p) => p.packageJson.name === "skipped-pkg")!
-        .packageJson.private = true;
+      setup.packages.packages.find(
+        (p) => p.packageJson.name === "skipped-pkg",
+      )!.packageJson.private = true;
       setup.addChangeset({
         id: "skips-private",
         releases: [{ name: "skipped-pkg", type: "patch" }],
@@ -1577,8 +1578,9 @@ describe("dependent bumping", () => {
     it("warns when onSkippedPackageInChangeset is warn", () => {
       const setup = new FakeFullState();
       setup.addPackage("skipped-pkg", "1.0.0");
-      setup.packages.packages.find((p) => p.packageJson.name === "skipped-pkg")!
-        .packageJson.private = true;
+      setup.packages.packages.find(
+        (p) => p.packageJson.name === "skipped-pkg",
+      )!.packageJson.private = true;
       setup.addChangeset({
         id: "skips-private",
         releases: [{ name: "skipped-pkg", type: "patch" }],
@@ -1586,7 +1588,12 @@ describe("dependent bumping", () => {
 
       const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
 
-      assembleReleasePlan(setup.changesets, setup.packages, warnConfig, undefined);
+      assembleReleasePlan(
+        setup.changesets,
+        setup.packages,
+        warnConfig,
+        undefined,
+      );
 
       expect(warnSpy).toHaveBeenCalledTimes(1);
       const message = warnSpy.mock.calls[0][0];
@@ -1600,18 +1607,29 @@ describe("dependent bumping", () => {
     it("throws when onSkippedPackageInChangeset is error", () => {
       const setup = new FakeFullState();
       setup.addPackage("skipped-pkg", "1.0.0");
-      setup.packages.packages.find((p) => p.packageJson.name === "skipped-pkg")!
-        .packageJson.private = true;
+      setup.packages.packages.find(
+        (p) => p.packageJson.name === "skipped-pkg",
+      )!.packageJson.private = true;
       setup.addChangeset({
         id: "skips-private",
         releases: [{ name: "skipped-pkg", type: "patch" }],
       });
 
       expect(() =>
-        assembleReleasePlan(setup.changesets, setup.packages, errorConfig, undefined),
+        assembleReleasePlan(
+          setup.changesets,
+          setup.packages,
+          errorConfig,
+          undefined,
+        ),
       ).toThrow(/skips-private/);
       expect(() =>
-        assembleReleasePlan(setup.changesets, setup.packages, errorConfig, undefined),
+        assembleReleasePlan(
+          setup.changesets,
+          setup.packages,
+          errorConfig,
+          undefined,
+        ),
       ).toThrow(/skipped-pkg/);
     });
 
@@ -1620,8 +1638,9 @@ describe("dependent bumping", () => {
       setup.addPackage("skipped-a", "1.0.0");
       setup.addPackage("skipped-b", "1.0.0");
       for (const name of ["skipped-a", "skipped-b"]) {
-        setup.packages.packages.find((p) => p.packageJson.name === name)!
-          .packageJson.private = true;
+        setup.packages.packages.find(
+          (p) => p.packageJson.name === name,
+        )!.packageJson.private = true;
       }
       setup.addChangeset({
         id: "skips-many",
@@ -1633,7 +1652,12 @@ describe("dependent bumping", () => {
 
       const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
 
-      assembleReleasePlan(setup.changesets, setup.packages, warnConfig, undefined);
+      assembleReleasePlan(
+        setup.changesets,
+        setup.packages,
+        warnConfig,
+        undefined,
+      );
 
       expect(warnSpy).toHaveBeenCalledTimes(1);
       const message = warnSpy.mock.calls[0][0];
