@@ -990,6 +990,87 @@ describe("assembleReleasePlan", () => {
     });
   });
 
+  describe("pnpm workspace aliases", () => {
+    it("should bump packages that depend on an aliased package", () => {
+      setup.updateDependency("pkg-b", "pkg-a-alias", "workspace:pkg-a@*");
+      setup.addChangeset({
+        id: "alias-minor",
+        releases: [{ name: "pkg-a", type: "minor" }],
+      });
+
+      const { releases } = assembleReleasePlan(
+        setup.changesets,
+        setup.packages,
+        defaultConfig,
+        undefined,
+      );
+
+      expect(releases.map((r) => [r.name, r.newVersion])).toEqual([
+        ["pkg-a", "1.1.0"],
+        ["pkg-b", "1.0.1"],
+      ]);
+    });
+    it("should not bump dependents when a minor bump stays within the aliased range", () => {
+      setup.updateDependency("pkg-b", "pkg-a-alias", "workspace:pkg-a@^1.0.0");
+      setup.addChangeset({
+        id: "alias-minor",
+        releases: [{ name: "pkg-a", type: "minor" }],
+      });
+
+      const { releases } = assembleReleasePlan(
+        setup.changesets,
+        setup.packages,
+        defaultConfig,
+        undefined,
+      );
+
+      expect(releases.map((r) => [r.name, r.newVersion])).toEqual([
+        ["pkg-a", "1.1.0"],
+      ]);
+    });
+
+    it("should bump dependents when a major bump leaves the aliased range", () => {
+      setup.updateDependency("pkg-b", "pkg-a-alias", "workspace:pkg-a@^1.0.0");
+      setup.addChangeset({
+        id: "alias-major",
+        releases: [{ name: "pkg-a", type: "major" }],
+      });
+
+      const { releases } = assembleReleasePlan(
+        setup.changesets,
+        setup.packages,
+        defaultConfig,
+        undefined,
+      );
+
+      expect(releases.map((r) => [r.name, r.newVersion])).toEqual([
+        ["pkg-a", "2.0.0"],
+        ["pkg-b", "1.0.1"],
+      ]);
+    });
+
+    it("should bump dependents when an aliased range is out of range even if the direct range is not", () => {
+      setup.updateDependency("pkg-b", "pkg-a", "workspace:^1.0.0");
+      setup.updateDependency("pkg-b", "pkg-a-alias", "workspace:pkg-a@1.0.0");
+      setup.addChangeset({
+        id: "alias-minor",
+        releases: [{ name: "pkg-a", type: "minor" }],
+      });
+
+      const { releases } = assembleReleasePlan(
+        setup.changesets,
+        setup.packages,
+        defaultConfig,
+        undefined,
+      );
+
+      expect(releases.map((r) => [r.name, r.newVersion])).toEqual([
+        ["pkg-a", "1.1.0"],
+        ["pkg-b", "1.0.1"],
+      ]);
+    });
+  });
+
   describe("bumpVersionsWithWorkspaceProtocolOnly", () => {
     it("should only bump packages with workspace protocol", () => {
       setup.updateDependency("pkg-b", "pkg-a", "^1.0.0");

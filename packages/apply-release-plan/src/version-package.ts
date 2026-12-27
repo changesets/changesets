@@ -6,6 +6,7 @@ import semverSatisfies from "semver/functions/satisfies.js";
 import validRange from "semver/ranges/valid.js";
 import type { EditJsonOperation } from "./edit-json.ts";
 import { shouldUpdateDependencyBasedOnConfig } from "./utils.ts";
+import { getDependencyEntries } from "./workspace-alias.ts";
 
 const DEPENDENCY_TYPES = [
   "dependencies",
@@ -46,66 +47,74 @@ export function getDependencyVersionEdits(
           continue;
         }
 
-        let depCurrentVersion = deps[name];
-        if (
-          !depCurrentVersion ||
-          depCurrentVersion.startsWith("file:") ||
-          depCurrentVersion.startsWith("link:") ||
-          !shouldUpdateDependencyBasedOnConfig(
-            cwd,
-            release,
-            {
-              depVersionRange: depCurrentVersion,
-              depType,
-            },
-            {
-              minReleaseType: updateInternalDependencies,
-              onlyUpdatePeerDependentsWhenOutOfRange,
-            },
-          )
-        ) {
-          continue;
-        }
-        const usesWorkspaceRange = depCurrentVersion.startsWith("workspace:");
-
-        if (
-          !usesWorkspaceRange &&
-          (bumpVersionsWithWorkspaceProtocolOnly ||
-            validRange(depCurrentVersion) == null)
-        ) {
-          continue;
-        }
-
-        if (usesWorkspaceRange) {
-          const workspaceDepVersion = depCurrentVersion.replace(
-            /^workspace:/,
-            "",
-          );
+        for (const entry of getDependencyEntries(deps, name)) {
+          let depCurrentVersion = entry.range;
           if (
-            workspaceDepVersion === "*" ||
-            workspaceDepVersion === "^" ||
-            workspaceDepVersion === "~" ||
-            validRange(workspaceDepVersion) == null
+            !depCurrentVersion ||
+            depCurrentVersion.startsWith("file:") ||
+            depCurrentVersion.startsWith("link:") ||
+            !shouldUpdateDependencyBasedOnConfig(
+              cwd,
+              release,
+              {
+                depVersionRange: depCurrentVersion,
+                depType,
+              },
+              {
+                minReleaseType: updateInternalDependencies,
+                onlyUpdatePeerDependentsWhenOutOfRange,
+              },
+            )
           ) {
             continue;
           }
-          depCurrentVersion = workspaceDepVersion;
-        }
-        if (
-          // an empty string is the normalised version of x/X/*
-          // we don't want to change these versions because they will match
-          // any version and if someone makes the range that
-          // they probably want it to stay like that...
-          new Range(depCurrentVersion).range !== "" ||
-          // ...unless the current version of a dependency is a prerelease (which doesn't satisfy x/X/*)
-          // leaving those as is would leave the package in a non-installable state (wrong dep versions would get installed)
-          semverPrerelease(newVersion) != null
-        ) {
-          let newNewRange = snapshot
-            ? newVersion
-            : getNewDependencyRange(depCurrentVersion, newVersion, type);
-          if (usesWorkspaceRange) newNewRange = `workspace:${newNewRange}`;
-          pkgJsonEdits.push({ keys: [depType, name], value: newNewRange });
+          const usesWorkspaceRange = depCurrentVersion.startsWith("workspace:");
+
+          if (
+            !usesWorkspaceRange &&
+            (bumpVersionsWithWorkspaceProtocolOnly ||
+              validRange(depCurrentVersion) == null)
+          ) {
+            continue;
+          }
+
+          if (usesWorkspaceRange) {
+            const workspaceDepVersion = depCurrentVersion.replace(
+              /^workspace:/,
+              "",
+            );
+            if (
+              workspaceDepVersion === "*" ||
+              workspaceDepVersion === "^" ||
+              workspaceDepVersion === "~" ||
+              validRange(workspaceDepVersion) == null
+            ) {
+              continue;
+            }
+            depCurrentVersion = workspaceDepVersion;
+          }
+          if (
+            // an empty string is the normalised version of x/X/*
+            // we don't want to change these versions because they will match
+            // any version and if someone makes the range that
+            // they probably want it to stay like that...
+            new Range(depCurrentVersion).range !== "" ||
+            // ...unless the current version of a dependency is a prerelease (which doesn't satisfy x/X/*)
+            // leaving those as is would leave the package in a non-installable state (wrong dep versions would get installed)
+            semverPrerelease(newVersion) != null
+          ) {
+            let newNewRange = snapshot
+              ? newVersion
+              : getNewDependencyRange(depCurrentVersion, newVersion, type);
+            if (usesWorkspaceRange) newNewRange = `workspace:${newNewRange}`;
+            if (entry.aliased) {
+              newNewRange = `workspace:${name}@${newNewRange.replace(/^workspace:/, "")}`;
+            }
+            pkgJsonEdits.push({
+              keys: [depType, entry.key],
+              value: newNewRange,
+            });
+          }
         }
       }
     }

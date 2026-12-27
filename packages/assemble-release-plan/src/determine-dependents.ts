@@ -12,6 +12,7 @@ import validRange from "semver/ranges/valid.js";
 import { incrementVersion } from "./increment.ts";
 import type { InternalRelease, PreInfo } from "./types.ts";
 import { mapGetOrThrowInternal } from "./utils.ts";
+import { getDependencyEntries } from "./workspace-alias.ts";
 
 /*
   WARNING:
@@ -190,39 +191,45 @@ function getDependencyVersionRanges(
     versionRange: string;
   }[] = [];
   for (const type of DEPENDENCY_TYPES) {
-    let versionRange = dependentPkgJSON[type]?.[dependencyRelease.name];
-    if (!versionRange) continue;
+    for (const entry of getDependencyEntries(
+      dependentPkgJSON[type],
+      dependencyRelease.name,
+    )) {
+      let versionRange = entry.range;
 
-    if (versionRange.startsWith("workspace:")) {
-      versionRange = versionRange.replace(/^workspace:/, "");
-      switch (versionRange) {
-        case "*":
-          // workspace:* actually means the current exact version, and not a wildcard similar to a reguler * range
-          versionRange = dependencyRelease.oldVersion;
-          break;
-        case "^":
-        case "~":
-          versionRange = `${versionRange}${dependencyRelease.oldVersion}`;
-          break;
-        default: {
-          if (!validRange(versionRange)) {
-            if (
-              path.posix.normalize(versionRange) ===
-              path.relative(rootDir, dependencyPackage.dir).replace(/\\/g, "/")
-            ) {
-              versionRange = dependencyRelease.oldVersion;
-            } else {
-              continue;
+      if (versionRange.startsWith("workspace:")) {
+        versionRange = versionRange.replace(/^workspace:/, "");
+        switch (versionRange) {
+          case "*":
+            // workspace:* actually means the current exact version, and not a wildcard similar to a reguler * range
+            versionRange = dependencyRelease.oldVersion;
+            break;
+          case "^":
+          case "~":
+            versionRange = `${versionRange}${dependencyRelease.oldVersion}`;
+            break;
+          default: {
+            if (!validRange(versionRange)) {
+              if (
+                path.posix.normalize(versionRange) ===
+                path
+                  .relative(rootDir, dependencyPackage.dir)
+                  .replace(/\\/g, "/")
+              ) {
+                versionRange = dependencyRelease.oldVersion;
+              } else {
+                continue;
+              }
             }
+            // fallthrough: keep the stripped range as is
           }
-          // fallthrough: keep the stripped range as is
         }
       }
+      dependencyVersionRanges.push({
+        depType: type,
+        versionRange,
+      });
     }
-    dependencyVersionRanges.push({
-      depType: type,
-      versionRange,
-    });
   }
   return dependencyVersionRanges;
 }

@@ -5,6 +5,7 @@ import type {
 } from "@changesets/types";
 import validRange from "semver/ranges/valid.js";
 import { capitalize, shouldUpdateDependencyBasedOnConfig } from "./utils.ts";
+import { getDependencyEntries } from "./workspace-alias.ts";
 
 type ChangelogLines = {
   major: Array<Promise<string>>;
@@ -55,28 +56,35 @@ export async function getChangelogEntry(
     }
   });
   const dependentReleases = releases.filter((rel) => {
-    const dependencyVersionRange = release.packageJson.dependencies?.[rel.name];
-    const peerDependencyVersionRange =
-      release.packageJson.peerDependencies?.[rel.name];
-
-    const versionRange = dependencyVersionRange || peerDependencyVersionRange;
-    const usesWorkspaceRange = versionRange?.startsWith("workspace:");
-    return (
-      versionRange &&
-      (usesWorkspaceRange || validRange(versionRange) != null) &&
-      shouldUpdateDependencyBasedOnConfig(
-        cwd,
-        rel,
-        {
-          depVersionRange: versionRange,
-          depType: dependencyVersionRange ? "dependencies" : "peerDependencies",
-        },
-        {
-          minReleaseType: updateInternalDependencies,
-          onlyUpdatePeerDependentsWhenOutOfRange,
-        },
-      )
+    const dependencyEntries = getDependencyEntries(
+      release.packageJson.dependencies,
+      rel.name,
     );
+    const peerDependencyEntries = getDependencyEntries(
+      release.packageJson.peerDependencies,
+      rel.name,
+    );
+    const entries = dependencyEntries.length
+      ? dependencyEntries
+      : peerDependencyEntries;
+    const depType = dependencyEntries.length
+      ? "dependencies"
+      : "peerDependencies";
+    return entries.some(({ range: versionRange }) => {
+      const usesWorkspaceRange = versionRange.startsWith("workspace:");
+      return (
+        (usesWorkspaceRange || validRange(versionRange) != null) &&
+        shouldUpdateDependencyBasedOnConfig(
+          cwd,
+          rel,
+          { depVersionRange: versionRange, depType },
+          {
+            minReleaseType: updateInternalDependencies,
+            onlyUpdatePeerDependentsWhenOutOfRange,
+          },
+        )
+      );
+    });
   });
 
   const relevantChangesetIds: Set<string> = new Set();
