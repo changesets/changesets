@@ -126,8 +126,17 @@ ${response.error.message || "Unknown error"}
           throw new ExitError(1);
         }
         if (!response.published) {
+          const { name, publishConfig } = pkg.packageJson;
+          // npm only supports restricted access for scoped packages
+          const isRestricted =
+            name.startsWith("@") &&
+            (publishConfig?.access || access) === "restricted";
           log.warn(
-            `Package ${c.cyan(pkg.packageJson.name)} was not found in the registry.`,
+            `Package ${c.cyan(name)} was not found in the registry.${
+              isRestricted
+                ? " If it is already published, make sure you are authenticated with read access to it, as npm also reports restricted packages as not found without it."
+                : ""
+            }`,
           );
         }
 
