@@ -360,11 +360,13 @@ async function updateChangelog(
     const suffix = fileData.slice(firstVersionHeaderIndex);
     newChangelog = prefix + templateString.trimStart() + eol + suffix;
   } else {
-    const index = fileData.indexOf("\n");
+    const index = fileData.indexOf(eol);
     newChangelog =
       index === -1
         ? fileData + templateString // treat the whole file as header
-        : fileData.slice(0, index) + templateString + fileData.slice(index + 1);
+        : fileData.slice(0, index) +
+          templateString +
+          fileData.slice(index + eol.length);
   }
 
   await fs.writeFile(changelogPath, newChangelog);

@@ -2302,7 +2302,7 @@ describe("apply release plan", () => {
           "utf8",
         );
         expect(changelog).toContain("## 1.1.0\r\n");
-        expect(changelog.replaceAll("\r\n", "")).not.toContain("\n");
+        expect(changelog.replaceAll("\r\n", "")).not.toMatch(/[\r\n]/);
       },
     );
 
