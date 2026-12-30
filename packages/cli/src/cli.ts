@@ -16,6 +16,27 @@ cli.help((sections) => {
 // Simplify the version output compared to the default
 cli.globalCommand.outputVersion = () => console.info(manifest.version);
 
+const SHORT_FLAGS: Record<string, string> = { m: "message", o: "output" };
+
+// cac turns number-like values into numbers, which changes their text
+// (`012345` becomes `12345`), so read the value back from the arguments
+function getRawValue(key: string, value: number) {
+  const args = cli.rawArgs.slice(2);
+  for (let i = args.length - 1; i >= 0; i--) {
+    const match = /^(--?)([^=]+)(?:=(.*))?$/s.exec(args[i]);
+    if (!match) continue;
+    const [, dashes, flag, inlineValue] = match;
+    const name =
+      dashes === "-"
+        ? SHORT_FLAGS[flag]
+        : flag.replace(/-([a-z])/g, (_, char) => char.toUpperCase());
+    if (name === key) {
+      return inlineValue ?? args[i + 1];
+    }
+  }
+  return String(value);
+}
+
 function normalizeOptions(
   options: Record<string, unknown>,
   { array }: { array?: string[] } = {},
@@ -57,7 +78,7 @@ function normalizeOptions(
     // Do not be smart and auto cast for number-only strings, keep them as strings.
     // If we need some flags as numbers in the future, add a new `number` option like `array`.
     if (typeof options[key] === "number") {
-      options[key] = String(options[key]);
+      options[key] = getRawValue(key, options[key]);
     }
   }
 
