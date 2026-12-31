@@ -22,12 +22,20 @@ import {
   type PublishReleaseEntry,
 } from "../publish-plan/getPublishPlan.ts";
 import { ensureChangesetFolder } from "../shared.ts";
+import { pollForToken } from "./2fa.ts";
 import { getPublishTool } from "./getPublishTool.ts";
 
 type PublishQueueItem = {
   release: PublishReleaseEntry;
   result: PublishResult | undefined;
 };
+
+function indent(input: string, size: number): string {
+  return input
+    .split("\n")
+    .map((line) => ` `.repeat(size) + line)
+    .join("\n");
+}
 
 function formatPackageList(
   entry: (PublishResult | TagReleaseEntry)[],
@@ -259,14 +267,14 @@ To resolve this exit the pre mode by running ${c.cyan("changeset pre exit")}.
             }),
           ));
 
-        // retry publishing with interactive mode if we need 2fa
         while (result.result === "failed:needs-2fa") {
-          // Don't pass a rejected OTP to the interactive retry or any
-          // subsequent publish.
+          // Later packages would otherwise reuse the rejected OTP.
           otpCode = null;
+
           p.stop(
             `${c.blue(item.release.name)} requires 2FA verification to publish...`,
           );
+
           // On Windows, @clack/core leaves stdin in raw mode after stopping
           // (https://github.com/bombshell-dev/clack/issues/408). The interactive
           // child inherits that console mode, which breaks its key handling,
@@ -286,29 +294,41 @@ for every package being published after this!
             );
           }
 
-          // if we have what we need, run 2fa in-process
-          // TODO: implement in follow-up PR
-          // @ts-expect-error: temporary exception
-          // oxlint-disable-next-line no-constant-binary-expression,no-constant-condition
-          if (false && result.authUrl != null && result.doneUrl != null) {
-            // await handle2fa(result);
-          } else {
-            // run publish again in TTY mode, the user handle 2fa for us
-            interactive = true;
-            // oxlint-disable-next-line no-await-in-loop
-            result = await npmPublishQueue.add(() =>
-              publishPackage(publishTool, {
-                pkg: packagesByName.get(item.release.name)!,
-                release: item.release,
-                tarballPath: artifactDir
-                  ? path.resolve(artifactDir, item.release.tarball!.path)
-                  : null,
-                interactive,
-                otpCode: null,
-                stage,
-              }),
+          let token: string | null = null;
+
+          if (result.authUrl != null && result.doneUrl != null) {
+            importantWarning(
+              `Authenticate your account at:\n${result.authUrl}`,
             );
+
+            // oxlint-disable-next-line no-await-in-loop
+            const auth = await pollForToken(result.doneUrl);
+
+            if ("error" in auth) {
+              result = { ...result, result: "failed", message: auth.error };
+              break;
+            }
+
+            token = auth.token;
+            p.start(renderProgressMessage());
           }
+
+          // Without a token, the package manager needs the TTY to prompt.
+          interactive = token == null;
+
+          // oxlint-disable-next-line no-await-in-loop
+          result = await npmPublishQueue.add(() =>
+            publishPackage(publishTool, {
+              pkg: packagesByName.get(item.release.name)!,
+              release: item.release,
+              tarballPath: artifactDir
+                ? path.resolve(artifactDir, item.release.tarball!.path)
+                : null,
+              interactive,
+              otpCode: token,
+              stage,
+            }),
+          );
         }
 
         advanceProgress();
@@ -413,7 +433,7 @@ for every package being published after this!
 
   if (successfulNpmPublishes.length !== 0) {
     const message = `Successfully ${stage ? "staged" : "published"}:
-${formatPackageList(successfulNpmPublishes)}`;
+${indent(formatPackageList(successfulNpmPublishes), 3)}`;
 
     if (sequential) {
       log.success(message);
@@ -437,7 +457,7 @@ ${formatPackageList(successfulNpmPublishes)}`;
     log.error(
       `
 Some packages failed to publish:
-${formatPackageList(unsuccessfulNpmPublishes, c.red)}
+${indent(formatPackageList(unsuccessfulNpmPublishes, c.red), 3)}
       `.trim(),
     );
   }

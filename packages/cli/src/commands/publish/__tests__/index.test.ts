@@ -488,6 +488,77 @@ describe("Publish command", () => {
     ).toBe(false);
   });
 
+  it("tags packages published before web authentication fails", async () => {
+    const cwd = await testdir({
+      "package.json": JSON.stringify({
+        private: true,
+        workspaces: ["packages/*"],
+      }),
+      "package-lock.json": "",
+      "packages/pkg-a/package.json": JSON.stringify({
+        name: "pkg-a",
+        version: "1.0.0",
+      }),
+      "packages/pkg-b/package.json": JSON.stringify({
+        name: "pkg-b",
+        version: "1.0.0",
+        dependencies: { "pkg-a": "workspace:*" },
+      }),
+      ".changeset/config.json": JSON.stringify(defaultConfig),
+    });
+
+    let publishCount = 0;
+
+    mockExecImplementation(async (_command, args) => {
+      if (args[0] === "info") {
+        return execResult("");
+      }
+
+      if (args[0] !== "publish") {
+        throw new Error(`Unexpected exec args: ${args.join(" ")}`);
+      }
+
+      publishCount++;
+      if (publishCount === 1) {
+        return execResult("");
+      }
+
+      return execResult(
+        JSON.stringify({
+          error: {
+            code: "EOTP",
+            summary: "Verification required",
+            authUrl: "https://example.com/auth",
+            doneUrl: "https://registry.example.com/done",
+          },
+        }),
+        1,
+      );
+    });
+
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      Response.json({}, { status: 410 }),
+    );
+
+    vi.mocked(git.getAllTags).mockResolvedValue(new Set());
+    vi.mocked(git.tag).mockResolvedValue(true);
+
+    using _isTTY = stubIsTTY(true);
+    await expect(publishCommand({ cwd })).rejects.toMatchObject({ code: 1 });
+
+    expect(publishCount).toBe(2);
+    expect(git.tag).toHaveBeenCalledExactlyOnceWith("pkg-a@1.0.0", cwd);
+
+    expect(mockedLogger.success).toHaveBeenCalledWith(
+      expect.stringContaining("pkg-a"),
+    );
+    expect(mockedLogger.error).toHaveBeenCalledWith(
+      expect.stringMatching(
+        /pkg-b.*EOTP: 2FA verification failed \(HTTP 410\)/s,
+      ),
+    );
+  });
+
   it("returns to sequential publishing when an OTP becomes invalid during bulk publishing, then resumes bulk publishing", async () => {
     const cwd = await testdir({
       "package.json": JSON.stringify({
