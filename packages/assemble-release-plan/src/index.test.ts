@@ -789,6 +789,47 @@ describe("assembleReleasePlan", () => {
   });
 
   describe("pre mode", () => {
+    it("rejects a lower prerelease even when the counter increases", () => {
+      setup.updatePackage("pkg-a", "1.2.4-rc.7");
+
+      expect(() =>
+        assembleReleasePlan(setup.changesets, setup.packages, defaultConfig, {
+          tag: "beta",
+          mode: "pre",
+        }),
+      ).toThrow(/pkg-a.*1\.2\.4-beta\.8.*1\.2\.4-rc\.7/);
+    });
+
+    it("allows an earlier tag when the base version increases", () => {
+      setup.updatePackage("pkg-a", "1.2.4-rc.7");
+      setup.changesets[0].releases[0].type = "minor";
+
+      const { releases } = assembleReleasePlan(
+        setup.changesets,
+        setup.packages,
+        defaultConfig,
+        { tag: "beta", mode: "pre" },
+      );
+
+      expect(releases[0].newVersion).toBe("1.3.0-beta.8");
+    });
+
+    it("compares a linked package with its own version", () => {
+      setup.updatePackage("pkg-a", "1.2.3");
+      setup.updatePackage("pkg-b", "1.2.4-rc.7");
+
+      const { releases } = assembleReleasePlan(
+        setup.changesets,
+        setup.packages,
+        { ...defaultConfig, linked: [["pkg-a", "pkg-b"]] },
+        { tag: "beta", mode: "pre" },
+      );
+
+      expect(releases).toMatchObject([
+        { name: "pkg-a", newVersion: "1.2.4-beta.8" },
+      ]);
+    });
+
     it("should not generate a release for package that has no changesets and is not a dependent of any packages being released when exiting pre mode", () => {
       const { releases } = assembleReleasePlan(
         setup.changesets,
