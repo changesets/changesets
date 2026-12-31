@@ -48,6 +48,10 @@ const tests: CommandTest[] = [
     fn: add,
     cases: [
       {
+        args: ["-m", "1.50"],
+        options: { message: "1.50" },
+      },
+      {
         args: [],
         options: {},
       },
@@ -112,6 +116,10 @@ const tests: CommandTest[] = [
     fn: version,
     cases: [
       {
+        args: ["--snapshot", "0012345"],
+        options: { snapshot: "0012345" },
+      },
+      {
         args: [],
         options: {},
       },
@@ -159,6 +167,10 @@ const tests: CommandTest[] = [
     command: "publish",
     fn: publish,
     cases: [
+      {
+        args: ["--otp", "012345", "--tag=1.10"],
+        options: { otp: "012345", tag: "1.10", gitTag: true },
+      },
       {
         args: [],
         options: { gitTag: true },
