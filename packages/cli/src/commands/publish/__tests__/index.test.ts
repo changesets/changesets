@@ -198,6 +198,136 @@ describe("Publish command", () => {
     );
   });
 
+  it("uses a version-only tag when all packages are in a single fixed group", async () => {
+    const cwd = await testdir({
+      "package.json": JSON.stringify({
+        private: true,
+        workspaces: ["packages/*"],
+      }),
+      "package-lock.json": "",
+      "packages/pkg-a/package.json": JSON.stringify({
+        name: "pkg-a",
+        version: "1.1.0",
+      }),
+      "packages/pkg-b/package.json": JSON.stringify({
+        name: "pkg-b",
+        version: "1.1.0",
+      }),
+      ".changeset/config.json": JSON.stringify({
+        ...defaultConfig,
+        fixed: [["pkg-a", "pkg-b"]],
+      }),
+    });
+
+    mockExecImplementation(async (_command, args) => {
+      if (args[0] === "info" || args[0] === "publish") {
+        return execResult("");
+      }
+      throw new Error(`Unexpected exec args: ${args.join(" ")}`);
+    });
+    vi.mocked(git.getAllTags).mockResolvedValue(new Set());
+    vi.mocked(git.tag).mockResolvedValue(true);
+
+    await publishCommand({ cwd });
+
+    expect(git.tag).toHaveBeenCalledExactlyOnceWith("v1.1.0", cwd);
+  });
+
+  it("uses package tags when not all packages are fixed", async () => {
+    const cwd = await testdir({
+      "package.json": JSON.stringify({
+        private: true,
+        workspaces: ["packages/*"],
+      }),
+      "package-lock.json": "",
+      "packages/pkg-a/package.json": JSON.stringify({
+        name: "pkg-a",
+        version: "1.1.0",
+      }),
+      "packages/pkg-b/package.json": JSON.stringify({
+        name: "pkg-b",
+        version: "1.1.0",
+      }),
+      "packages/pkg-c/package.json": JSON.stringify({
+        name: "pkg-c",
+        version: "2.0.1",
+      }),
+      ".changeset/config.json": JSON.stringify({
+        ...defaultConfig,
+        fixed: [["pkg-a", "pkg-b"]],
+      }),
+    });
+
+    mockExecImplementation(async (_command, args) => {
+      if (args[0] === "info" || args[0] === "publish") {
+        return execResult("");
+      }
+      throw new Error(`Unexpected exec args: ${args.join(" ")}`);
+    });
+    vi.mocked(git.getAllTags).mockResolvedValue(new Set());
+    vi.mocked(git.tag).mockResolvedValue(true);
+
+    await publishCommand({ cwd });
+
+    expect(
+      vi
+        .mocked(git.tag)
+        .mock.calls.map((call) => call[0])
+        .toSorted(),
+    ).toEqual(["pkg-a@1.1.0", "pkg-b@1.1.0", "pkg-c@2.0.1"]);
+  });
+
+  it("uses package tags when there are multiple fixed groups", async () => {
+    const cwd = await testdir({
+      "package.json": JSON.stringify({
+        private: true,
+        workspaces: ["packages/*"],
+      }),
+      "package-lock.json": "",
+      "packages/pkg-a/package.json": JSON.stringify({
+        name: "pkg-a",
+        version: "1.1.0",
+      }),
+      "packages/pkg-b/package.json": JSON.stringify({
+        name: "pkg-b",
+        version: "1.1.0",
+      }),
+      "packages/pkg-c/package.json": JSON.stringify({
+        name: "pkg-c",
+        version: "2.1.0",
+      }),
+      "packages/pkg-d/package.json": JSON.stringify({
+        name: "pkg-d",
+        version: "2.1.0",
+      }),
+      ".changeset/config.json": JSON.stringify({
+        ...defaultConfig,
+        fixed: [
+          ["pkg-a", "pkg-b"],
+          ["pkg-c", "pkg-d"],
+        ],
+      }),
+    });
+
+    mockExecImplementation(async (_command, args) => {
+      if (args[0] === "info" || args[0] === "publish") {
+        return execResult("");
+      }
+      throw new Error(`Unexpected exec args: ${args.join(" ")}`);
+    });
+    vi.mocked(git.getAllTags).mockResolvedValue(new Set());
+    vi.mocked(git.tag).mockResolvedValue(true);
+
+    await publishCommand({ cwd });
+
+    expect(
+      vi
+        .mocked(git.tag)
+        .mock.calls.map((call) => call[0])
+        .toSorted(),
+    ).toEqual(["pkg-a@1.1.0", "pkg-b@1.1.0", "pkg-c@2.1.0", "pkg-d@2.1.0"]);
+  });
+
   it("renders existing tags for successful publishes", async () => {
     const cwd = await testdir({
       "package.json": JSON.stringify({

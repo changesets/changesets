@@ -33,3 +33,12 @@ We now have another changeset with a minor for `pkg-a`, and we do a release, the
 - `pkg-a` is at `1.2.0`
 - `pkg-b` is at `1.2.0`
 - `pkg-c` is at `2.0.0`
+
+## Git tag format
+
+The format of the git tags created on publish depends on how your packages are grouped:
+
+- **A single fixed group containing every package in the workspace**: one version-only tag (`v1.0.0`), the same format single-package repositories use.
+  - Example: if your workspace has `pkg-a` and `pkg-b` and `fixed: [["pkg-a", "pkg-b"]]`, publishing creates the tag `v1.0.0`.
+- **Multiple fixed groups, or a mix of fixed and non-fixed packages**: one tag per package (`pkg-name@1.0.0`).
+  - Example: with `fixed: [["pkg-a", "pkg-b"], ["pkg-c", "pkg-d"]]`, the tags are `pkg-a@1.0.0`, `pkg-b@1.0.0`, and so on.

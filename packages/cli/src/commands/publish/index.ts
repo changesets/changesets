@@ -449,12 +449,14 @@ ${formatPackageList(unsuccessfulNpmPublishes, c.red)}
 
     const results = await createGitTags({
       packages,
+      config,
       releases: gitTagReleases,
       reporter,
     });
 
     p.stop(
-      formatGitTagResults(packages.tool, {
+      formatGitTagResults({
+        ...results,
         tagged: results.tagged.filter((release) =>
           tagOnlyReleases.has(release),
         ),

@@ -17,7 +17,11 @@ import { getPackages } from "@manypkg/get-packages";
 import { graphSequencer } from "@pnpm/deps.graph-sequencer";
 import semverParse from "semver/functions/parse.js";
 import { npmRequestQueue } from "../../lib/common.ts";
-import { splitByTagStatus } from "../../utils/gitTags.ts";
+import {
+  getGitTagFormat,
+  splitByTagStatus,
+  type GitTagFormat,
+} from "../../utils/gitTags.ts";
 import { getPublishTool } from "../publish/getPublishTool.ts";
 
 export const CURRENT_PUBLISH_PLAN_VERSION = 1;
@@ -204,7 +208,7 @@ ${c.gray(`${alreadyPublishedCount} packages are already published.`)}
 export async function getUntaggedPrivatePackages(
   cwd: string,
   packages: Array<Package>,
-  tool: Packages["tool"],
+  format: GitTagFormat,
   options: { ignore: PackageGroup; allowPrivatePackages: boolean },
 ): Promise<Array<TagReleaseEntry>> {
   const taggableReleases = packages
@@ -217,7 +221,7 @@ export async function getUntaggedPrivatePackages(
       version: pkg.packageJson.version,
     }));
 
-  return (await splitByTagStatus(cwd, tool, taggableReleases)).untagged;
+  return (await splitByTagStatus(cwd, format, taggableReleases)).untagged;
 }
 
 function sortReleases(
@@ -292,7 +296,7 @@ export async function getPublishPlan(
     ? await getUntaggedPrivatePackages(
         packages.rootDir,
         packages.packages,
-        packages.tool,
+        getGitTagFormat(packages, config),
         {
           ignore: config.ignore,
           allowPrivatePackages: config.privatePackages.tag,
