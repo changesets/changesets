@@ -542,6 +542,72 @@ describe("git", { tags: ["slow"] }, () => {
         const commits = await getCommitsThatAddFiles(["a.js"], { cwd: clone });
         expect(commits).toEqual([originalCommit]);
       });
+
+      it("reads the SHA of a renamed file when cwd is a subdirectory", async () => {
+        const cwd = await gitdir({});
+        await outputFile(
+          path.join(cwd, "library/.changeset/cool-fix.md"),
+          "---\n'pkg': patch\n---\n\nFix\n",
+        );
+        const originalCommit = await addFileAndCommit(
+          "library/.changeset/cool-fix.md",
+          cwd,
+        );
+
+        await fs.mkdir(path.join(cwd, "library/.changeset/pre"), {
+          recursive: true,
+        });
+        await renameFileAndCommit(
+          "library/.changeset/cool-fix.md",
+          "library/.changeset/pre/cool-fix.md",
+          cwd,
+        );
+
+        const sub = path.join(cwd, "library");
+        expect(
+          await getCommitsThatAddFiles([".changeset/pre/cool-fix.md"], {
+            cwd: sub,
+          }),
+        ).toEqual([originalCommit]);
+
+        await exec("git", ["config", "diff.relative", "true"], {
+          nodeOptions: { cwd },
+        });
+        expect(
+          await getCommitsThatAddFiles([".changeset/pre/cool-fix.md"], {
+            cwd: sub,
+          }),
+        ).toEqual([originalCommit]);
+      });
+
+      it("reads the SHA of a file moved into cwd from another directory", async () => {
+        const cwd = await gitdir({});
+        await outputFile(path.join(cwd, "old/a.md"), "move me across dirs\n");
+        const originalCommit = await addFileAndCommit("old/a.md", cwd);
+
+        await fs.mkdir(path.join(cwd, "library"), { recursive: true });
+        await renameFileAndCommit("old/a.md", "library/a.md", cwd);
+
+        const commits = await getCommitsThatAddFiles(["a.md"], {
+          cwd: path.join(cwd, "library"),
+        });
+        expect(commits).toEqual([originalCommit]);
+      });
+
+      it("reads the SHA of a renamed file in a subdirectory of a shallow clone", async () => {
+        const cwd = await gitdir({});
+        await outputFile(path.join(cwd, "library/a.js"), 'export default "a"');
+        const originalCommit = await addFileAndCommit("library/a.js", cwd);
+
+        await renameFileAndCommit("library/a.js", "library/b.js", cwd);
+        await renameFileAndCommit("library/b.js", "library/c.js", cwd);
+
+        const clone = await shallowClone(cwd, 1);
+        const commits = await getCommitsThatAddFiles(["c.js"], {
+          cwd: path.join(clone, "library"),
+        });
+        expect(commits).toEqual([originalCommit]);
+      });
     });
   });
 

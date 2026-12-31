@@ -75,7 +75,13 @@ async function getCommitThatAddsFile(
     cwd,
     short,
     from = "HEAD",
-  }: { cwd: string; short?: boolean; from?: string },
+    getCachedRepoRoot,
+  }: {
+    cwd: string;
+    short?: boolean;
+    from?: string;
+    getCachedRepoRoot: () => Promise<string>;
+  },
 ): Promise<{ path: string; commitSha: string; parentSha?: string }> {
   const [commitSha, parentSha] = (
     await exec(
@@ -110,28 +116,42 @@ async function getCommitThatAddsFile(
   // Only the first parent matters for the add; a merge cannot add a file on
   // its own.
   const parent = parentSha.split(" ")[0];
+  const repoRoot = await getCachedRepoRoot();
+  const repoPath = path
+    .relative(repoRoot, path.resolve(cwd, gitPath))
+    .replace(/\\/g, "/");
   const renameSource = (
     await exec(
       "git",
-      ["diff", "--name-status", "-M", "--diff-filter=R", parent, commitSha],
+      [
+        "diff",
+        "--name-status",
+        "-M",
+        "--no-relative",
+        "--diff-filter=R",
+        parent,
+        commitSha,
+      ],
       { nodeOptions: { cwd } },
     )
   ).stdout
     .toString()
     .split("\n")
     .map((line) => line.split("\t"))
-    .find(([, , to]) => to === gitPath)?.[1];
+    .find(([, , to]) => to === repoPath)?.[1];
 
   if (!renameSource) {
     return info;
   }
 
   // The file was renamed into place here, so keep walking back to the commit
-  // that first added it under its old name.
+  // that first added it under its old name. renameSource is repo-root-relative
+  // because of --no-relative, so continue walking from repoRoot.
   const earlier = await getCommitThatAddsFile(renameSource, {
-    cwd,
+    cwd: repoRoot,
     short,
     from: parent,
+    getCachedRepoRoot,
   });
   return earlier.commitSha ? { ...earlier, path: gitPath } : info;
 }
@@ -146,6 +166,12 @@ export async function getCommitsThatAddFiles(
   gitPaths: string[],
   { cwd, short = false }: { cwd: string; short?: boolean },
 ): Promise<(string | undefined)[]> {
+  let repoRootPromise: Promise<string> | undefined;
+  const getCachedRepoRoot = () => {
+    repoRootPromise ??= getRepoRoot({ cwd });
+    return repoRootPromise;
+  };
+
   // Maps gitPath to commit SHA
   const map = new Map<string, string>();
 
@@ -157,7 +183,7 @@ export async function getCommitsThatAddFiles(
     // oxlint-disable-next-line no-await-in-loop
     const commitInfos = await Promise.all(
       remaining.map((gitPath: string) =>
-        getCommitThatAddsFile(gitPath, { cwd, short }),
+        getCommitThatAddsFile(gitPath, { cwd, short, getCachedRepoRoot }),
       ),
     );
 
