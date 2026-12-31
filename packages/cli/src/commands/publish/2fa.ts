@@ -15,7 +15,7 @@ function isTokenResponse(data: unknown): data is { token: string } {
 export async function pollForToken(
   doneUrl: string,
 ): Promise<{ token: string } | { error: string }> {
-  // Use the same timeout for all requests and the waits between them.
+  // Retrying must not reset the 2FA deadline.
   const timeout = Number(process.env.CHANGESETS_2FA_TIMEOUT || 60_000);
   const signal = AbortSignal.timeout(timeout);
 
@@ -54,7 +54,7 @@ export async function pollForToken(
       return { error: "2FA flow timed out." };
     }
 
-    // The original error may include the session URL or the response body.
+    // Raw errors can expose the session URL or token.
     if (error instanceof SyntaxError) {
       return { error: "Invalid 2FA response from the registry." };
     }

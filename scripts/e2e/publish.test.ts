@@ -889,7 +889,7 @@ async function fetchPnpr(pnprUrl: string, request: Request): Promise<Response> {
 }
 
 function createWebAuthFixture() {
-  // This pnpr release doesn't issue publish-time web auth challenges.
+  // pnpr doesn't issue web auth challenges on publish.
   const sessions = new Map<string, { token: string; pending: boolean }>();
 
   return {
@@ -916,7 +916,7 @@ function createWebAuthFixture() {
           { status: 404 },
         );
       }
-      // Simulate a browser approval after the first poll, without a timer.
+      // Approve on the second poll to exercise retries without a timer.
       if (session.pending) {
         session.pending = false;
         return Response.json(
@@ -2868,8 +2868,8 @@ describe("Publish command e2e", () => {
       const publishRequests = registry.requests.filter(
         (request) => request.method === "PUT" && request.pathname === "/pkg-a",
       );
-      // The non-TTY attempt and the interactive attempt both receive a challenge,
-      // then the package manager retries with the OTP entered at its prompt.
+
+      // Both the non-TTY and TTY attempts get a 401 before the OTP retry.
       expect.soft(publishRequests).toHaveLength(3);
       expect.soft(publishRequests[0]).toEqual(
         expect.objectContaining({
@@ -2916,7 +2916,7 @@ describe("Publish command e2e", () => {
     for (const { name, run, initialOtp } of [
       {
         name: "inline 2fa web auth without --otp",
-        // npm 10 handles web auth in its own TTY; Yarn 4 only prompts for an OTP.
+        // npm 10 handles web auth itself; Yarn 4 only prompts for an OTP.
         run:
           pm.name === "npm 11" ||
           pm.name === "npm 12" ||

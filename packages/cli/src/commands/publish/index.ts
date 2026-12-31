@@ -267,9 +267,8 @@ To resolve this exit the pre mode by running ${c.cyan("changeset pre exit")}.
             }),
           ));
 
-        // Retry the current package after the user completes 2FA.
         while (result.result === "failed:needs-2fa") {
-          // Don't reuse a rejected OTP for this or any subsequent package.
+          // Later packages would otherwise reuse the rejected OTP.
           otpCode = null;
 
           p.stop(
@@ -314,8 +313,7 @@ for every package being published after this!
             p.start(renderProgressMessage());
           }
 
-          // If the package manager didn't provide both URLs, let it prompt for
-          // the OTP instead.
+          // Without a token, the package manager needs the TTY to prompt.
           interactive = token == null;
 
           // oxlint-disable-next-line no-await-in-loop
