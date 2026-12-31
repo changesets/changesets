@@ -702,6 +702,390 @@ describe("apply release plan", () => {
       });
     });
 
+    it("should update pnpm workspace alias ranges", async () => {
+      const releasePlan = new FakeReleasePlan(
+        [],
+        [
+          {
+            changesets: [],
+            name: "pkg-b",
+            newVersion: "2.0.0",
+            oldVersion: "1.0.0",
+            type: "major",
+          },
+        ],
+      );
+      const { changedFiles } = await testSetup(
+        {
+          "package.json": JSON.stringify({
+            private: true,
+            workspaces: ["packages/*"],
+          }),
+          "package-lock.json": "",
+          "packages/pkg-a/package.json": JSON.stringify({
+            name: "pkg-a",
+            version: "1.0.0",
+            dependencies: {
+              "pkg-b-alias": "workspace:pkg-b@^1.0.0",
+            },
+          }),
+          "packages/pkg-b/package.json": JSON.stringify({
+            name: "pkg-b",
+            version: "1.0.0",
+          }),
+        },
+        releasePlan.getReleasePlan(),
+        releasePlan.config,
+      );
+      const pkgPath = changedFiles.find((a) =>
+        a.endsWith(`pkg-a${path.sep}package.json`),
+      );
+
+      if (!pkgPath) throw new Error(`could not find an updated package json`);
+
+      expect(await readJson(pkgPath)).toEqual({
+        name: "pkg-a",
+        version: "1.1.0",
+        dependencies: {
+          "pkg-b-alias": "workspace:pkg-b@^2.0.0",
+        },
+      });
+    });
+
+    it("should keep pnpm workspace alias shorthand ranges unchanged", async () => {
+      const releasePlan = new FakeReleasePlan(
+        [],
+        [
+          {
+            changesets: [],
+            name: "pkg-b",
+            newVersion: "2.0.0",
+            oldVersion: "1.0.0",
+            type: "major",
+          },
+        ],
+      );
+      const { changedFiles } = await testSetup(
+        {
+          "package.json": JSON.stringify({
+            private: true,
+            workspaces: ["packages/*"],
+          }),
+          "package-lock.json": "",
+          "packages/pkg-a/package.json": JSON.stringify({
+            name: "pkg-a",
+            version: "1.0.0",
+            dependencies: {
+              b1: "workspace:pkg-b@*",
+              b2: "workspace:pkg-b@^",
+              b3: "workspace:pkg-b@~",
+            },
+          }),
+          "packages/pkg-b/package.json": JSON.stringify({
+            name: "pkg-b",
+            version: "1.0.0",
+          }),
+        },
+        releasePlan.getReleasePlan(),
+        releasePlan.config,
+      );
+      const pkgPath = changedFiles.find((a) =>
+        a.endsWith(`pkg-a${path.sep}package.json`),
+      );
+
+      if (!pkgPath) throw new Error(`could not find an updated package json`);
+
+      expect((await readJson(pkgPath)).dependencies).toEqual({
+        b1: "workspace:pkg-b@*",
+        b2: "workspace:pkg-b@^",
+        b3: "workspace:pkg-b@~",
+      });
+    });
+
+    it("should update scoped pnpm workspace alias ranges", async () => {
+      const releasePlan = new FakeReleasePlan(
+        [],
+        [
+          {
+            changesets: [],
+            name: "@scope/pkg-c",
+            newVersion: "2.0.0",
+            oldVersion: "1.0.0",
+            type: "major",
+          },
+        ],
+      );
+      const { changedFiles } = await testSetup(
+        {
+          "package.json": JSON.stringify({
+            private: true,
+            workspaces: ["packages/*"],
+          }),
+          "package-lock.json": "",
+          "packages/pkg-a/package.json": JSON.stringify({
+            name: "pkg-a",
+            version: "1.0.0",
+            dependencies: { "pkg-c-alias": "workspace:@scope/pkg-c@^1.0.0" },
+          }),
+          "packages/pkg-b/package.json": JSON.stringify({
+            name: "pkg-b",
+            version: "1.0.0",
+          }),
+          "packages/pkg-c/package.json": JSON.stringify({
+            name: "@scope/pkg-c",
+            version: "1.0.0",
+          }),
+        },
+        releasePlan.getReleasePlan(),
+        releasePlan.config,
+      );
+      const pkgPath = changedFiles.find((a) =>
+        a.endsWith(`pkg-a${path.sep}package.json`),
+      );
+
+      if (!pkgPath) throw new Error(`could not find an updated package json`);
+
+      expect((await readJson(pkgPath)).dependencies).toEqual({
+        "pkg-c-alias": "workspace:@scope/pkg-c@^2.0.0",
+      });
+    });
+
+    it("should update exact pnpm workspace alias ranges", async () => {
+      const releasePlan = new FakeReleasePlan(
+        [],
+        [
+          {
+            changesets: [],
+            name: "pkg-b",
+            newVersion: "1.1.0",
+            oldVersion: "1.0.0",
+            type: "minor",
+          },
+        ],
+      );
+      const { changedFiles } = await testSetup(
+        {
+          "package.json": JSON.stringify({
+            private: true,
+            workspaces: ["packages/*"],
+          }),
+          "package-lock.json": "",
+          "packages/pkg-a/package.json": JSON.stringify({
+            name: "pkg-a",
+            version: "1.0.0",
+            dependencies: { "pkg-b-alias": "workspace:pkg-b@1.0.0" },
+          }),
+          "packages/pkg-b/package.json": JSON.stringify({
+            name: "pkg-b",
+            version: "1.0.0",
+          }),
+        },
+        releasePlan.getReleasePlan(),
+        releasePlan.config,
+      );
+      const pkgPath = changedFiles.find((a) =>
+        a.endsWith(`pkg-a${path.sep}package.json`),
+      );
+
+      if (!pkgPath) throw new Error(`could not find an updated package json`);
+
+      expect((await readJson(pkgPath)).dependencies).toEqual({
+        "pkg-b-alias": "workspace:pkg-b@1.1.0",
+      });
+    });
+
+    it("should update every pnpm workspace alias of a package", async () => {
+      const releasePlan = new FakeReleasePlan(
+        [],
+        [
+          {
+            changesets: [],
+            name: "pkg-b",
+            newVersion: "2.0.0",
+            oldVersion: "1.0.0",
+            type: "major",
+          },
+        ],
+      );
+      const { changedFiles } = await testSetup(
+        {
+          "package.json": JSON.stringify({
+            private: true,
+            workspaces: ["packages/*"],
+          }),
+          "package-lock.json": "",
+          "packages/pkg-a/package.json": JSON.stringify({
+            name: "pkg-a",
+            version: "1.0.0",
+            dependencies: {
+              b1: "workspace:pkg-b@^1.0.0",
+              b2: "workspace:pkg-b@~1.0.0",
+            },
+          }),
+          "packages/pkg-b/package.json": JSON.stringify({
+            name: "pkg-b",
+            version: "1.0.0",
+          }),
+        },
+        releasePlan.getReleasePlan(),
+        releasePlan.config,
+      );
+      const pkgPath = changedFiles.find((a) =>
+        a.endsWith(`pkg-a${path.sep}package.json`),
+      );
+
+      if (!pkgPath) throw new Error(`could not find an updated package json`);
+
+      expect((await readJson(pkgPath)).dependencies).toEqual({
+        b1: "workspace:pkg-b@^2.0.0",
+        b2: "workspace:pkg-b@~2.0.0",
+      });
+    });
+
+    it("should update both a direct dependency and a pnpm workspace alias of a package", async () => {
+      const releasePlan = new FakeReleasePlan(
+        [],
+        [
+          {
+            changesets: [],
+            name: "pkg-b",
+            newVersion: "2.0.0",
+            oldVersion: "1.0.0",
+            type: "major",
+          },
+        ],
+      );
+      const { changedFiles } = await testSetup(
+        {
+          "package.json": JSON.stringify({
+            private: true,
+            workspaces: ["packages/*"],
+          }),
+          "package-lock.json": "",
+          "packages/pkg-a/package.json": JSON.stringify({
+            name: "pkg-a",
+            version: "1.0.0",
+            dependencies: {
+              "pkg-b": "workspace:^1.0.0",
+              "pkg-b-alias": "workspace:pkg-b@^1.0.0",
+            },
+          }),
+          "packages/pkg-b/package.json": JSON.stringify({
+            name: "pkg-b",
+            version: "1.0.0",
+          }),
+        },
+        releasePlan.getReleasePlan(),
+        releasePlan.config,
+      );
+      const pkgPath = changedFiles.find((a) =>
+        a.endsWith(`pkg-a${path.sep}package.json`),
+      );
+
+      if (!pkgPath) throw new Error(`could not find an updated package json`);
+
+      expect((await readJson(pkgPath)).dependencies).toEqual({
+        "pkg-b": "workspace:^2.0.0",
+        "pkg-b-alias": "workspace:pkg-b@^2.0.0",
+      });
+    });
+
+    it("should update a pnpm workspace alias whose key is another workspace package", async () => {
+      const releasePlan = new FakeReleasePlan(
+        [],
+        [
+          {
+            changesets: [],
+            name: "pkg-b",
+            newVersion: "2.0.0",
+            oldVersion: "1.0.0",
+            type: "major",
+          },
+        ],
+      );
+      const { changedFiles } = await testSetup(
+        {
+          "package.json": JSON.stringify({
+            private: true,
+            workspaces: ["packages/*"],
+          }),
+          "package-lock.json": "",
+          "packages/pkg-a/package.json": JSON.stringify({
+            name: "pkg-a",
+            version: "1.0.0",
+            dependencies: { "pkg-c": "workspace:pkg-b@^1.0.0" },
+          }),
+          "packages/pkg-b/package.json": JSON.stringify({
+            name: "pkg-b",
+            version: "1.0.0",
+          }),
+          "packages/pkg-c/package.json": JSON.stringify({
+            name: "pkg-c",
+            version: "1.0.0",
+          }),
+        },
+        releasePlan.getReleasePlan(),
+        releasePlan.config,
+      );
+      const pkgPath = changedFiles.find((a) =>
+        a.endsWith(`pkg-a${path.sep}package.json`),
+      );
+
+      if (!pkgPath) throw new Error(`could not find an updated package json`);
+
+      expect((await readJson(pkgPath)).dependencies).toEqual({
+        "pkg-c": "workspace:pkg-b@^2.0.0",
+      });
+    });
+
+    it("should not update a dependency whose key is aliased to another package", async () => {
+      const releasePlan = new FakeReleasePlan(
+        [],
+        [
+          {
+            changesets: [],
+            name: "pkg-b",
+            newVersion: "2.0.0",
+            oldVersion: "1.0.0",
+            type: "major",
+          },
+        ],
+      );
+      const { changedFiles } = await testSetup(
+        {
+          "package.json": JSON.stringify({
+            private: true,
+            workspaces: ["packages/*"],
+          }),
+          "package-lock.json": "",
+          "packages/pkg-a/package.json": JSON.stringify({
+            name: "pkg-a",
+            version: "1.0.0",
+            dependencies: { "pkg-b": "workspace:pkg-c@^1.0.0" },
+          }),
+          "packages/pkg-b/package.json": JSON.stringify({
+            name: "pkg-b",
+            version: "1.0.0",
+          }),
+          "packages/pkg-c/package.json": JSON.stringify({
+            name: "pkg-c",
+            version: "1.0.0",
+          }),
+        },
+        releasePlan.getReleasePlan(),
+        releasePlan.config,
+      );
+      const pkgPath = changedFiles.find((a) =>
+        a.endsWith(`pkg-a${path.sep}package.json`),
+      );
+
+      if (!pkgPath) throw new Error(`could not find an updated package json`);
+
+      expect((await readJson(pkgPath)).dependencies).toEqual({
+        "pkg-b": "workspace:pkg-c@^1.0.0",
+      });
+    });
+
     it("should update root dependencies without versioning the root package", async () => {
       const releasePlan = new FakeReleasePlan();
       const { changedFiles, tempDir } = await testSetup(
@@ -2746,6 +3130,75 @@ describe("apply release plan", () => {
         - Updated dependencies
           - pkg-a@1.0.4"
       `);
+    });
+
+    it("should add an updated dependencies line for pnpm workspace aliases", async () => {
+      const releasePlan = new FakeReleasePlan(
+        [
+          {
+            id: "alias-dep",
+            summary: "Change b",
+            releases: [{ name: "pkg-b", type: "minor" }],
+          },
+        ],
+        [
+          {
+            changesets: ["alias-dep"],
+            name: "pkg-b",
+            newVersion: "1.1.0",
+            oldVersion: "1.0.0",
+            type: "minor",
+          },
+        ],
+      );
+      const { changedFiles } = await testSetup(
+        {
+          "package.json": JSON.stringify({
+            private: true,
+            workspaces: ["packages/*"],
+          }),
+          "package-lock.json": "",
+          "packages/pkg-a/package.json": JSON.stringify({
+            name: "pkg-a",
+            version: "1.0.0",
+            dependencies: {
+              "pkg-b-alias": "workspace:pkg-b@*",
+            },
+          }),
+          "packages/pkg-a/CHANGELOG.md": "# pkg-a\n",
+          "packages/pkg-b/package.json": JSON.stringify({
+            name: "pkg-b",
+            version: "1.0.0",
+          }),
+        },
+        releasePlan.getReleasePlan(),
+        {
+          ...releasePlan.config,
+          changelog: [changesetsCliChangelogPath, null],
+        },
+      );
+      const changelogPath = changedFiles.find((a) =>
+        a.endsWith(`pkg-a${path.sep}CHANGELOG.md`),
+      );
+
+      if (!changelogPath)
+        throw new Error(`could not find an updated changelog`);
+
+      expect((await fs.readFile(changelogPath, "utf-8")).trim())
+        .toMatchInlineSnapshot(`
+          "# pkg-a
+
+          ## 1.1.0
+
+          ### Minor Changes
+
+          - Hey, let's have fun with testing!
+
+          ### Patch Changes
+
+          - Updated dependencies
+            - pkg-b@1.1.0"
+        `);
     });
 
     it("should NOT add updated dependencies line if dependencies have NOT been updated", async () => {

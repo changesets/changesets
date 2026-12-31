@@ -2,6 +2,7 @@ import path from "node:path";
 import c from "@changesets/color";
 import type { Package, Packages, PackageJSON } from "@changesets/types";
 import Range from "semver/classes/range.js";
+import { parseWorkspaceAlias } from "./workspace-alias.ts";
 
 const DEPENDENCY_TYPES = [
   "dependencies",
@@ -91,31 +92,36 @@ export function getDependencyGraph(
 
   for (const pkg of queue) {
     const { name } = pkg.packageJson;
-    const dependencies = [];
+    const dependencies: string[] = [];
     const allDependencies = getAllDependencies(
       pkg.packageJson,
       ignoreDevDependencies,
     );
 
-    // oxlint-disable-next-line prefer-const
-    for (let [depName, depRange] of allDependencies) {
+    for (const [key, rawDepRange] of allDependencies) {
+      let depName = key;
+      let depRange = rawDepRange;
+      const alias = parseWorkspaceAlias(depRange);
+      if (alias) {
+        depName = alias.name;
+        depRange = `workspace:${alias.range}`;
+      }
       const match = packagesByName[depName];
       if (!match) continue;
 
       const expected = match.packageJson.version;
-      const rawDepRange = depRange;
       const usesWorkspaceRange = depRange.startsWith("workspace:");
 
       if (usesWorkspaceRange) {
         depRange = depRange.replace(/^workspace:/, "");
 
         if (depRange === "*" || depRange === "^" || depRange === "~") {
-          dependencies.push(depName);
+          if (!dependencies.includes(depName)) dependencies.push(depName);
           continue;
         }
 
         if (path.posix.normalize(depRange) === relativePathsByName[depName]) {
-          dependencies.push(depName);
+          if (!dependencies.includes(depName)) dependencies.push(depName);
           continue;
         }
 
@@ -148,7 +154,7 @@ export function getDependencyGraph(
         continue;
       }
 
-      dependencies.push(depName);
+      if (!dependencies.includes(depName)) dependencies.push(depName);
     }
 
     graph.set(name, { pkg, dependencies });
