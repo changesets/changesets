@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { stripVTControlCharacters } from "node:util";
+import { ExitError } from "@changesets/errors";
 import * as git from "@changesets/git";
 import { gitdir, outputFile, silenceLogsInBlock } from "@changesets/test-utils";
 import type { ReleasePlan } from "@changesets/types";
@@ -172,6 +173,83 @@ describe("status", { tags: ["slow"] }, () => {
         ],
       }
     `);
+  });
+
+  it.each([
+    ["origin", "release/stable"],
+    ["upstream", "release/stable"],
+    ["origin", "release/stable\u3000"],
+    ["origin\u3000", "release/stable"],
+  ])(
+    "should compare the configured base branch %s/%s",
+    async (remote, branch) => {
+      const cwd = await gitdir({
+        "package.json": JSON.stringify({ name: "pkg-a", version: "1.0.0" }),
+        ".changeset/config.json": JSON.stringify({
+          baseBranch: branch,
+        }),
+      });
+      const gitOptions = { nodeOptions: { cwd }, throwOnError: true };
+      await exec("git", ["remote", "add", remote, "."], gitOptions);
+      await exec(
+        "git",
+        ["update-ref", `refs/remotes/${remote}/${branch}`, "HEAD"],
+        gitOptions,
+      );
+      await outputFile(path.join(cwd, "index.js"), "export default 1;");
+      await git.add(".", cwd);
+      await git.commit("Add the package entry point", cwd);
+
+      await expect(status({ cwd })).rejects.toBeInstanceOf(ExitError);
+      await expect(status({ cwd, since: branch })).rejects.toThrow(
+        `Failed to find where HEAD diverged from "${branch}"`,
+      );
+
+      await exec("git", ["tag", branch], gitOptions);
+      await expect(status({ cwd })).rejects.toBeInstanceOf(ExitError);
+      await expect(status({ cwd, since: branch })).resolves.toMatchObject({
+        releases: [],
+      });
+    },
+  );
+
+  it("should use the configured origin default branch when a remote ref has the same name", async () => {
+    const cwd = await gitdir({
+      "package.json": JSON.stringify({ name: "pkg-a", version: "1.0.0" }),
+      ".changeset/config.json": JSON.stringify({
+        baseBranch: "release/stable",
+      }),
+    });
+    const gitOptions = { nodeOptions: { cwd }, throwOnError: true };
+    await exec("git", ["remote", "add", "origin", "."], gitOptions);
+    await exec("git", ["remote", "add", "release", "."], gitOptions);
+    await exec(
+      "git",
+      ["update-ref", "refs/remotes/origin/release/stable", "HEAD"],
+      gitOptions,
+    );
+    await exec(
+      "git",
+      [
+        "symbolic-ref",
+        "refs/remotes/origin/HEAD",
+        "refs/remotes/origin/release/stable",
+      ],
+      gitOptions,
+    );
+    await outputFile(path.join(cwd, "index.js"), "export default 1;");
+    await git.add(".", cwd);
+    await git.commit("Add the package entry point", cwd);
+    await exec(
+      "git",
+      ["update-ref", "refs/remotes/release/stable", "HEAD"],
+      gitOptions,
+    );
+
+    await expect(status({ cwd })).rejects.toBeInstanceOf(ExitError);
+    await expect(
+      status({ cwd, since: "release/stable" }),
+    ).resolves.toMatchObject({ releases: [] });
   });
 
   describe("missing changesets", () => {
