@@ -22,7 +22,7 @@ import {
   type PublishReleaseEntry,
 } from "../publish-plan/getPublishPlan.ts";
 import { ensureChangesetFolder } from "../shared.ts";
-import { handle2fa } from "./2fa.ts";
+import { pollForToken } from "./2fa.ts";
 import { getPublishTool } from "./getPublishTool.ts";
 
 type PublishQueueItem = {
@@ -267,14 +267,15 @@ To resolve this exit the pre mode by running ${c.cyan("changeset pre exit")}.
             }),
           ));
 
-        // retry publishing with interactive mode if we need 2fa
+        // Retry the current package after the user completes 2FA.
         while (result.result === "failed:needs-2fa") {
-          // Don't pass a rejected OTP to the interactive retry or any
-          // subsequent publish.
+          // Don't reuse a rejected OTP for this or any subsequent package.
           otpCode = null;
+
           p.stop(
             `${c.blue(item.release.name)} requires 2FA verification to publish...`,
           );
+
           // On Windows, @clack/core leaves stdin in raw mode after stopping
           // (https://github.com/bombshell-dev/clack/issues/408). The interactive
           // child inherits that console mode, which breaks its key handling,
@@ -294,42 +295,42 @@ for every package being published after this!
             );
           }
 
-          // if we have what we need, run 2fa inline in our flow
-          if (result.authUrl != null && result.doneUrl != null) {
-            // oxlint-disable-next-line no-await-in-loop
-            const token = await handle2fa(result);
+          let token: string | null = null;
 
+          if (result.authUrl != null && result.doneUrl != null) {
+            importantWarning(
+              `Authenticate your account at:\n${result.authUrl}`,
+            );
+
+            // oxlint-disable-next-line no-await-in-loop
+            const auth = await pollForToken(result.doneUrl);
+
+            if ("error" in auth) {
+              result = { ...result, result: "failed", message: auth.error };
+              break;
+            }
+
+            token = auth.token;
             p.start(renderProgressMessage());
-            // oxlint-disable-next-line no-await-in-loop
-            result = await npmPublishQueue.add(() =>
-              publishPackage(publishTool, {
-                pkg: packagesByName.get(item.release.name)!,
-                release: item.release,
-                tarballPath: artifactDir
-                  ? path.resolve(artifactDir, item.release.tarball!.path)
-                  : null,
-                interactive,
-                otpCode: token,
-                stage,
-              }),
-            );
-          } else {
-            // run publish again in TTY mode, the user handle 2fa for us
-            interactive = true;
-            // oxlint-disable-next-line no-await-in-loop
-            result = await npmPublishQueue.add(() =>
-              publishPackage(publishTool, {
-                pkg: packagesByName.get(item.release.name)!,
-                release: item.release,
-                tarballPath: artifactDir
-                  ? path.resolve(artifactDir, item.release.tarball!.path)
-                  : null,
-                interactive,
-                otpCode: null,
-                stage,
-              }),
-            );
           }
+
+          // If the package manager didn't provide both URLs, let it prompt for
+          // the OTP instead.
+          interactive = token == null;
+
+          // oxlint-disable-next-line no-await-in-loop
+          result = await npmPublishQueue.add(() =>
+            publishPackage(publishTool, {
+              pkg: packagesByName.get(item.release.name)!,
+              release: item.release,
+              tarballPath: artifactDir
+                ? path.resolve(artifactDir, item.release.tarball!.path)
+                : null,
+              interactive,
+              otpCode: token,
+              stage,
+            }),
+          );
         }
 
         advanceProgress();

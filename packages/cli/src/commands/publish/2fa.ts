@@ -1,33 +1,64 @@
 /* oxlint-disable no-await-in-loop */
 import { setTimeout } from "node:timers/promises";
-import { ExitError } from "@changesets/errors";
-import { log } from "@clack/prompts";
-import type { PublishResultFailedNeeds2fa } from "../../lib/types.ts";
-import { importantWarning } from "../../utils/cli-utilities.ts";
 
-const POLL_TIMEOUT = Number(process.env.CHANGESETS_2FA_TIMEOUT || 60_000);
+function isTokenResponse(data: unknown): data is { token: string } {
+  return (
+    data != null &&
+    typeof data === "object" &&
+    "token" in data &&
+    typeof data.token === "string" &&
+    data.token.trim().length > 0 &&
+    !data.token.includes("\0")
+  );
+}
 
-export async function handle2fa(
-  result: PublishResultFailedNeeds2fa,
-): Promise<string> {
-  importantWarning(`Authenticate your account at:\n${result.authUrl}`);
+export async function pollForToken(
+  doneUrl: string,
+): Promise<{ token: string } | { error: string }> {
+  // Use the same timeout for all requests and the waits between them.
+  const timeout = Number(process.env.CHANGESETS_2FA_TIMEOUT || 60_000);
+  const signal = AbortSignal.timeout(timeout);
 
-  const startedAt = Date.now();
-  do {
-    const response = await fetch(result.doneUrl!);
-    if (response.status === 200) {
-      const data = (await response.json()) as { token?: string };
+  try {
+    while (true) {
+      const response = await fetch(doneUrl, { signal, redirect: "manual" });
 
-      if (!data.token) continue;
+      if (response.status !== 200) {
+        await response.body?.cancel();
 
-      return data.token;
-    } else {
-      await response.body?.cancel();
+        if (response.status !== 202) {
+          return {
+            error: `2FA verification failed (HTTP ${response.status}).`,
+          };
+        }
+
+        const retryAfter = Number(response.headers.get("retry-after") ?? "1.5");
+        const delay =
+          retryAfter >= 0 ? Math.min(retryAfter * 1000, timeout) : 1500;
+
+        await setTimeout(delay, undefined, { signal });
+        continue;
+      }
+
+      const data: unknown = await response.json();
+      signal.throwIfAborted();
+
+      if (!isTokenResponse(data)) {
+        return { error: "Invalid 2FA response from the registry." };
+      }
+
+      return { token: data.token };
+    }
+  } catch (error) {
+    if (signal.aborted) {
+      return { error: "2FA flow timed out." };
     }
 
-    await setTimeout(Number(response.headers.get("retry-after") || 1.5) * 1000);
-  } while (startedAt + POLL_TIMEOUT >= Date.now());
+    // The original error may include the session URL or the response body.
+    if (error instanceof SyntaxError) {
+      return { error: "Invalid 2FA response from the registry." };
+    }
 
-  log.error("2FA flow timed out.");
-  throw new ExitError(1);
+    return { error: "Could not reach the registry to verify 2FA." };
+  }
 }
