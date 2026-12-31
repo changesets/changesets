@@ -78,6 +78,23 @@ export function shouldUpdateDependencyBasedOnConfig(
   return shouldUpdate;
 }
 
+// e.g. `"foo": "npm:@scope/bar@^1.0.0"` is a dependency on `@scope/bar`
+const npmAliasRegex = /^npm:((?:@[^/]+\/)?[^@]+)@(.+)$/;
+
+export function findDependency(
+  dependencies: { [key: string]: string } | undefined,
+  name: string,
+): { key: string; versionRange: string; aliasPrefix: string } | undefined {
+  for (const [key, versionRange] of Object.entries(dependencies ?? {})) {
+    const alias = npmAliasRegex.exec(versionRange);
+    if (alias ? alias[1] === name : key === name) {
+      return alias
+        ? { key, versionRange: alias[2], aliasPrefix: `npm:${name}@` }
+        : { key, versionRange, aliasPrefix: "" };
+    }
+  }
+}
+
 export function capitalize(str: string) {
   return str[0].toUpperCase() + str.slice(1);
 }

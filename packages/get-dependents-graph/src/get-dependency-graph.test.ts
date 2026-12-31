@@ -257,6 +257,52 @@ describe("getting the dependency graph", function () {
     expect((console.error as any).mock.calls).toMatchInlineSnapshot(`[]`);
   });
 
+  it("should resolve npm aliases to the aliased package", () => {
+    const rootPackage: Package = {
+      dir: path.resolve(),
+      packageJson: { name: "root", version: "1.0.0" },
+    };
+    const { graph, valid } = getDependencyGraph(
+      {
+        tool: { type: "yarn" },
+        rootDir: rootPackage.dir,
+        rootPackage,
+        packages: [
+          {
+            dir: "packages/foo",
+            packageJson: {
+              name: "foo",
+              version: "1.0.0",
+              dependencies: {
+                "bar-alias": "npm:@scope/bar@^1.0.0",
+                baz: "npm:baz-from-npm@^2.0.0",
+              },
+            },
+          },
+          {
+            dir: "packages/bar",
+            packageJson: {
+              name: "@scope/bar",
+              version: "1.0.0",
+            },
+          },
+          {
+            dir: "packages/baz",
+            packageJson: {
+              name: "baz",
+              version: "1.0.0",
+            },
+          },
+        ],
+      },
+      rootPackage,
+    );
+
+    expect(graph.get("foo")!.dependencies).toStrictEqual(["@scope/bar"]);
+    expect(valid).toBe(true);
+    expect((console.error as any).mock.calls).toMatchInlineSnapshot(`[]`);
+  });
+
   it(
     "should error on mismatched workspace path dependencies",
     temporarilySilenceLogs(() => {
