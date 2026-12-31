@@ -1,5 +1,12 @@
 # @changesets/release-utils
 
+## 1.0.3
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @changesets/read@1.1.1
+
 ## 1.0.2
 
 ### Patch Changes
