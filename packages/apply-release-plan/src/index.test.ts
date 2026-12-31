@@ -64,6 +64,7 @@ class FakeReleasePlan {
       ignore: [],
       format: "auto",
       privatePackages: { version: true, tag: false },
+      onSkippedPackageInChangeset: "ignore",
       ___experimentalUnsafeOptions_WILL_CHANGE_IN_PATCH: {
         onlyUpdatePeerDependentsWhenOutOfRange: false,
         updateInternalDependents: "out-of-range",
@@ -112,6 +113,7 @@ async function testSetup(
         useCalculatedVersion: false,
         prereleaseTemplate: null,
       },
+      onSkippedPackageInChangeset: "ignore",
       ___experimentalUnsafeOptions_WILL_CHANGE_IN_PATCH: {
         onlyUpdatePeerDependentsWhenOutOfRange: false,
         updateInternalDependents: "out-of-range",
@@ -856,6 +858,7 @@ describe("apply release plan", () => {
           format: "auto",
           privatePackages: { version: true, tag: false },
           ignore: [],
+          onSkippedPackageInChangeset: "ignore",
           ___experimentalUnsafeOptions_WILL_CHANGE_IN_PATCH: {
             onlyUpdatePeerDependentsWhenOutOfRange: false,
             updateInternalDependents: "out-of-range",
@@ -934,6 +937,7 @@ describe("apply release plan", () => {
           format: "auto",
           privatePackages: { version: true, tag: false },
           ignore: [],
+          onSkippedPackageInChangeset: "ignore",
           ___experimentalUnsafeOptions_WILL_CHANGE_IN_PATCH: {
             onlyUpdatePeerDependentsWhenOutOfRange: false,
             updateInternalDependents: "out-of-range",
@@ -1200,6 +1204,7 @@ describe("apply release plan", () => {
               ignore: [],
               format: "auto",
               privatePackages: { version: true, tag: false },
+              onSkippedPackageInChangeset: "ignore",
               ___experimentalUnsafeOptions_WILL_CHANGE_IN_PATCH: {
                 onlyUpdatePeerDependentsWhenOutOfRange: false,
                 updateInternalDependents: "out-of-range",
@@ -1318,6 +1323,7 @@ describe("apply release plan", () => {
               ignore: [],
               format: "auto",
               privatePackages: { version: true, tag: false },
+              onSkippedPackageInChangeset: "ignore",
               ___experimentalUnsafeOptions_WILL_CHANGE_IN_PATCH: {
                 onlyUpdatePeerDependentsWhenOutOfRange: false,
                 updateInternalDependents: "out-of-range",
@@ -1421,6 +1427,7 @@ describe("apply release plan", () => {
               ignore: [],
               format: "auto",
               privatePackages: { version: true, tag: false },
+              onSkippedPackageInChangeset: "ignore",
               ___experimentalUnsafeOptions_WILL_CHANGE_IN_PATCH: {
                 onlyUpdatePeerDependentsWhenOutOfRange: false,
                 updateInternalDependents: "out-of-range",
@@ -1523,6 +1530,7 @@ describe("apply release plan", () => {
               ignore: [],
               format: "auto",
               privatePackages: { version: true, tag: false },
+              onSkippedPackageInChangeset: "ignore",
               ___experimentalUnsafeOptions_WILL_CHANGE_IN_PATCH: {
                 onlyUpdatePeerDependentsWhenOutOfRange: false,
                 updateInternalDependents: "out-of-range",
@@ -1625,6 +1633,7 @@ describe("apply release plan", () => {
               ignore: [],
               format: "auto",
               privatePackages: { version: true, tag: false },
+              onSkippedPackageInChangeset: "ignore",
               ___experimentalUnsafeOptions_WILL_CHANGE_IN_PATCH: {
                 onlyUpdatePeerDependentsWhenOutOfRange: false,
                 updateInternalDependents: "out-of-range",
@@ -1730,6 +1739,7 @@ describe("apply release plan", () => {
               ignore: [],
               format: "auto",
               privatePackages: { version: true, tag: false },
+              onSkippedPackageInChangeset: "ignore",
               ___experimentalUnsafeOptions_WILL_CHANGE_IN_PATCH: {
                 onlyUpdatePeerDependentsWhenOutOfRange: false,
                 updateInternalDependents: "out-of-range",
@@ -1848,6 +1858,7 @@ describe("apply release plan", () => {
               ignore: [],
               format: "auto",
               privatePackages: { version: true, tag: false },
+              onSkippedPackageInChangeset: "ignore",
               ___experimentalUnsafeOptions_WILL_CHANGE_IN_PATCH: {
                 onlyUpdatePeerDependentsWhenOutOfRange: false,
                 updateInternalDependents: "out-of-range",
@@ -1959,6 +1970,7 @@ describe("apply release plan", () => {
               ignore: [],
               format: "auto",
               privatePackages: { version: true, tag: false },
+              onSkippedPackageInChangeset: "ignore",
               ___experimentalUnsafeOptions_WILL_CHANGE_IN_PATCH: {
                 onlyUpdatePeerDependentsWhenOutOfRange: false,
                 updateInternalDependents: "out-of-range",
@@ -2061,6 +2073,7 @@ describe("apply release plan", () => {
               ignore: [],
               format: "auto",
               privatePackages: { version: true, tag: false },
+              onSkippedPackageInChangeset: "ignore",
               ___experimentalUnsafeOptions_WILL_CHANGE_IN_PATCH: {
                 onlyUpdatePeerDependentsWhenOutOfRange: false,
                 updateInternalDependents: "out-of-range",
@@ -2164,6 +2177,7 @@ describe("apply release plan", () => {
             ignore: [],
             format: "auto",
             privatePackages: { version: true, tag: false },
+            onSkippedPackageInChangeset: "ignore",
             ___experimentalUnsafeOptions_WILL_CHANGE_IN_PATCH: {
               onlyUpdatePeerDependentsWhenOutOfRange: true,
               updateInternalDependents: "out-of-range",
@@ -2562,6 +2576,7 @@ describe("apply release plan", () => {
           ignore: [],
           format: "auto",
           privatePackages: { version: true, tag: false },
+          onSkippedPackageInChangeset: "ignore",
           ___experimentalUnsafeOptions_WILL_CHANGE_IN_PATCH: {
             onlyUpdatePeerDependentsWhenOutOfRange: false,
             updateInternalDependents: "out-of-range",
@@ -2700,6 +2715,7 @@ describe("apply release plan", () => {
           ignore: [],
           format: "auto",
           privatePackages: { version: true, tag: false },
+          onSkippedPackageInChangeset: "ignore",
           ___experimentalUnsafeOptions_WILL_CHANGE_IN_PATCH: {
             onlyUpdatePeerDependentsWhenOutOfRange: false,
             updateInternalDependents: "out-of-range",
@@ -2812,6 +2828,7 @@ describe("apply release plan", () => {
           ignore: [],
           format: "auto",
           privatePackages: { version: true, tag: false },
+          onSkippedPackageInChangeset: "ignore",
           ___experimentalUnsafeOptions_WILL_CHANGE_IN_PATCH: {
             onlyUpdatePeerDependentsWhenOutOfRange: false,
             updateInternalDependents: "out-of-range",
@@ -2936,6 +2953,7 @@ describe("apply release plan", () => {
           ignore: [],
           format: "auto",
           privatePackages: { version: true, tag: false },
+          onSkippedPackageInChangeset: "ignore",
           ___experimentalUnsafeOptions_WILL_CHANGE_IN_PATCH: {
             onlyUpdatePeerDependentsWhenOutOfRange: false,
             updateInternalDependents: "out-of-range",
@@ -3076,6 +3094,7 @@ describe("apply release plan", () => {
           ignore: [],
           format: "auto",
           privatePackages: { version: true, tag: false },
+          onSkippedPackageInChangeset: "ignore",
           ___experimentalUnsafeOptions_WILL_CHANGE_IN_PATCH: {
             onlyUpdatePeerDependentsWhenOutOfRange: false,
             updateInternalDependents: "out-of-range",

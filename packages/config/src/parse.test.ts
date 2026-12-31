@@ -47,6 +47,7 @@ describe("readConfig", () => {
         "format": "auto",
         "ignore": [],
         "linked": [],
+        "onSkippedPackageInChangeset": "ignore",
         "privatePackages": {
           "tag": false,
           "version": false,
@@ -129,6 +130,7 @@ describe("defaultConfig", () => {
         "format": "auto",
         "ignore": [],
         "linked": [],
+        "onSkippedPackageInChangeset": "ignore",
         "privatePackages": {
           "tag": false,
           "version": false,

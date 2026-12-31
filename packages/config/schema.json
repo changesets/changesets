@@ -62,6 +62,21 @@
       "description": "Packages that should not be released.",
       "default": []
     },
+    "onSkippedPackageInChangeset": {
+      "anyOf": [
+        {
+          "const": "ignore"
+        },
+        {
+          "const": "warn"
+        },
+        {
+          "const": "error"
+        }
+      ],
+      "description": "How to handle changesets that reference packages which won't be released (ignored, private with publishing off, or unversioned). `\"ignore\"` keeps the current silent behavior. `\"warn\"` logs a warning listing each skipped package and its changeset. `\"error\"` throws, failing the run.",
+      "default": "ignore"
+    },
     "fixed": {
       "type": "array",
       "items": {
