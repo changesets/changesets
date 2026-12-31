@@ -9,6 +9,7 @@ import { validateConfigByRules } from "./rules.ts";
 type ParseResult =
   | {
       config: Config;
+      hasIgnorePatterns: boolean;
       warnings: string[];
       errors: undefined;
     }
@@ -53,7 +54,12 @@ export function validateConfig(json: unknown, packages: Packages): ParseResult {
     return { config: undefined, warnings, errors };
   }
 
-  return { config, warnings, errors: undefined };
+  return {
+    config,
+    hasIgnorePatterns: (writtenConfig.ignore?.length ?? 0) > 0,
+    warnings,
+    errors: undefined,
+  };
 }
 
 export async function readConfig(

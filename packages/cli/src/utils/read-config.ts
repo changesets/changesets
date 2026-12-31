@@ -5,10 +5,12 @@ import type { Config, Packages } from "@changesets/types";
 import { log } from "@clack/prompts";
 
 export async function readConfig(packages: Packages): Promise<Config> {
-  const { config, warnings, errors } = await originalReadConfig(
-    packages.rootDir,
-    packages,
-  );
+  return (await readConfigResult(packages)).config;
+}
+
+export async function readConfigResult(packages: Packages) {
+  const result = await originalReadConfig(packages.rootDir, packages);
+  const { warnings, errors } = result;
 
   const messages: string[] = [];
 
@@ -30,5 +32,5 @@ export async function readConfig(packages: Packages): Promise<Config> {
     throw new ExitError(1, { cause: new Error(errors.join("\n")) });
   }
 
-  return config;
+  return result;
 }

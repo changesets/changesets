@@ -1,3 +1,4 @@
+import { parseArgs } from "node:util";
 // this json import requires that the package is built _after_ bumping versions before publishing
 import manifest from "@changesets/cli/package.json" with { type: "json" };
 import c from "@changesets/color";
@@ -64,6 +65,27 @@ function normalizeOptions(
   return options;
 }
 
+function readIncludeValues(args: string[]): string[] | undefined {
+  // CAC converts numeric-looking option values before passing them to the action.
+  const { tokens } = parseArgs({
+    args,
+    options: { include: { type: "string" } },
+    strict: false,
+    tokens: true,
+  });
+  const include: string[] = [];
+  for (const token of tokens) {
+    if (token.kind !== "option" || token.name !== "include") continue;
+
+    const { value, inlineValue } = token;
+    if (!value?.trim() || (!inlineValue && value.startsWith("-"))) {
+      return undefined;
+    }
+    include.push(value);
+  }
+  return include.length > 0 ? include : undefined;
+}
+
 function withEnvOptions(options: Record<string, unknown>) {
   if (options.output == null && process.env.CHANGESETS_OUTPUT) {
     options.output = process.env.CHANGESETS_OUTPUT;
@@ -105,6 +127,7 @@ cli
   .example("  $ changeset version")
   .example("  $ changeset version --snapshot 'pr#123'")
   .option("--ignore <pkg>", "Packages to ignore")
+  .option("--include <pkg>", "Packages to include (all others are ignored)")
   .option("--snapshot [name]", "Create a snapshot prerelease")
   .option(
     "--snapshot-prerelease-template <template>",
@@ -115,7 +138,15 @@ cli
     "Exit with code 0 instead of 1 if there are no changesets",
   )
   .action(async (options) => {
-    normalizeOptions(options, { array: ["ignore"] });
+    if (options.include != null) {
+      const include = readIncludeValues(cli.rawArgs.slice(2));
+      if (include == null) {
+        log.error("The `--include` option requires a nonempty package name.");
+        throw new ExitError(1);
+      }
+      options.include = include;
+    }
+    normalizeOptions(options, { array: ["ignore", "include"] });
     const { version } = await import("./commands/version/index.ts");
     await version(options);
   });
