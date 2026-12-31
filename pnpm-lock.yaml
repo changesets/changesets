@@ -224,8 +224,8 @@ importers:
         specifier: ^3.1.0
         version: 3.1.0
       '@pnpm/deps.graph-sequencer':
-        specifier: ^1100.0.1
-        version: 1100.0.1
+        specifier: ^1101.0.0
+        version: 1101.0.0
       cac:
         specifier: ^7.0.0
         version: 7.1.0
@@ -930,8 +930,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@pnpm/deps.graph-sequencer@1100.0.1':
-    resolution: {integrity: sha512-pOr5+q1fLYKwFN3LAJuGZEnfXDcQ73zqgDHMtGy+K+uIoUqyY+6MeDCWFwfu+4EFuq76I5EPFofoNAI+Bmmq4A==}
+  '@pnpm/deps.graph-sequencer@1101.0.0':
+    resolution: {integrity: sha512-e8JOJ54nMXnBNMuHt/UUJ5k9VcqGv0tV557xeAdoOoKTTlln1Ge2x8OQAJnWXtRIQimSlOe+J001ADLblJ+UVw==}
     engines: {node: '>=22.13'}
 
   '@pnpm/exe.android-arm64@12.4.1':
@@ -2882,7 +2882,7 @@ snapshots:
   '@oxlint/binding-win32-x64-msvc@1.99.0':
     optional: true
 
-  '@pnpm/deps.graph-sequencer@1100.0.1': {}
+  '@pnpm/deps.graph-sequencer@1101.0.0': {}
 
   '@pnpm/exe.android-arm64@12.4.1':
     optional: true
