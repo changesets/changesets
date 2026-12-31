@@ -10,6 +10,7 @@ import type {
   Package,
   Packages,
 } from "@changesets/types";
+import semverLt from "semver/functions/lt.js";
 import semverParse from "semver/functions/parse.js";
 import { applyLinks } from "./apply-links.ts";
 import { determineDependents } from "./determine-dependents.ts";
@@ -112,12 +113,27 @@ function getSnapshotVersion(
 function getNewVersion(
   release: InternalRelease,
   preInfo: PreInfo | undefined,
+  packagesByName: Map<string, Package>,
 ): string {
   if (release.type === "none") {
     return release.oldVersion;
   }
 
-  return incrementVersion(release, preInfo);
+  const newVersion = incrementVersion(release, preInfo);
+  if (preInfo?.state.mode === "pre") {
+    // Linked and fixed groups can replace oldVersion with the group's highest version.
+    const currentVersion = mapGetOrThrowInternal(
+      packagesByName,
+      release.name,
+      `Could not find package named ${release.name} in the workspace`,
+    ).packageJson.version;
+    if (semverLt(newVersion, currentVersion)) {
+      throw new Error(
+        `Cannot prerelease ${release.name} at ${newVersion} because it is lower than the current version ${currentVersion}. Choose a later prerelease tag.`,
+      );
+    }
+  }
+  return newVersion;
 }
 
 export function assembleReleasePlan(
@@ -228,7 +244,7 @@ export function assembleReleasePlan(
               config.snapshot.useCalculatedVersion,
               snapshotSuffix,
             )
-          : getNewVersion(incompleteRelease, preInfo),
+          : getNewVersion(incompleteRelease, preInfo, packagesByName),
       };
     }),
     preState: preInfo?.state,

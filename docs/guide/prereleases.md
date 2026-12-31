@@ -54,6 +54,8 @@ Commit the changes and Changesets will now be in prerelease mode.
 
 When you want to release a prerelease version, you can run the [`version`](./cli.md#version) and [`publish`](./cli.md#publish) commands as usual. See the [Versioning and Publishing](./versioning-and-publishing.md) guide for the usual flow.
 
+Changesets rejects a planned prerelease if it sorts below the version in the package's local `package.json`. For example, if the current version is `1.2.4-rc.7`, a patch release with the tag `beta` would produce `1.2.4-beta.8`, which sorts below `1.2.4-rc.7`. A minor release with the same tag can proceed because `1.3.0-beta.8` sorts above `1.2.4-rc.7`.
+
 The only difference is that the versions will have the prerelease tag postfixed and the dist-tag will be the tag you specified when you entered prerelease mode.
 
 If you have set up CI to [automatically run version and publish](./automating.md#how-do-i-run-the-version-and-publish-commands), you should see a `version` PR with the `(<tag>)` postfixed in the title.
