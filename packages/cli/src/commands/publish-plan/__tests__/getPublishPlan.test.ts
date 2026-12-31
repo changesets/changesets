@@ -1,6 +1,8 @@
+import { stripVTControlCharacters } from "node:util";
 import { readConfig } from "@changesets/config";
 import * as git from "@changesets/git";
 import { silenceLogsInBlock, testdir } from "@changesets/test-utils";
+import { log } from "@clack/prompts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PublishTool } from "../../../lib/types.ts";
 import * as getPublishToolModule from "../../publish/getPublishTool.ts";
@@ -317,4 +319,55 @@ describe("getPublishPlan", () => {
       ]
     `);
   });
+
+  it.each([
+    { name: "@scope/pkg-a", access: "restricted", hint: true },
+    {
+      name: "@scope/pkg-a",
+      access: "public",
+      publishConfig: { access: "restricted" },
+      hint: true,
+    },
+    { name: "@scope/pkg-a", access: "public", hint: false },
+    {
+      name: "@scope/pkg-a",
+      access: "restricted",
+      publishConfig: { access: "public" },
+      hint: false,
+    },
+    { name: "pkg-a", access: "restricted", hint: false },
+  ])(
+    "warns about a package that is not found (name: $name, access: $access, publishConfig: $publishConfig, read access hint: $hint)",
+    async ({ name, access, publishConfig, hint }) => {
+      const cwd = await testdir({
+        "package.json": JSON.stringify({
+          name: "repo",
+          private: true,
+          workspaces: ["packages/*"],
+        }),
+        "package-lock.json": "",
+        ".changeset/config.json": JSON.stringify({ access }),
+        "packages/pkg-a/package.json": JSON.stringify({
+          name,
+          version: "1.0.0",
+          publishConfig,
+        }),
+      });
+
+      mockedInfo.mockResolvedValue({
+        published: false,
+      });
+      const warn = vi.spyOn(log, "warn");
+
+      const config = await readConfig(cwd);
+      await getPublishPlan(cwd, config.config!);
+
+      expect(warn).toHaveBeenCalledOnce();
+      const message = stripVTControlCharacters(warn.mock.calls[0][0]);
+      expect(message).toContain(
+        `Package ${name} was not found in the registry.`,
+      );
+      expect(message.includes("authenticated with read access")).toBe(hint);
+    },
+  );
 });

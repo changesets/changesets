@@ -117,6 +117,10 @@ Also, in contrary to npm's [workflow recommendation](https://docs.npmjs.com/trus
 
 <<< ./_snippets/automating-trusted-publishing.yaml [.github/workflows/publish.yml]
 
+::: warning Restricted packages need a read token
+Trusted Publishing only authenticates `npm publish`. Changesets also looks up which versions are already published, and npm reports a restricted package as not found if that lookup isn't authenticated. If you publish restricted packages, set up a read-only [npm token](https://docs.npmjs.com/about-access-tokens) for the job that creates the publish plan (`select-mode` in the example above).
+:::
+
 ::: tip Require approval before publishing
 You can also consider [creating an environment](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments#creating-an-environment) with required reviewers to approve the publish job run. Set the environment name on the `publish` job [`environment`](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments#creating-an-environment) property to require their approval before the publish job can continue. This is one way to ensure that only trusted maintainers can publish packages.
 :::
