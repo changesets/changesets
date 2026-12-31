@@ -31,9 +31,9 @@ export async function getAllTags(cwd: string): Promise<Set<string>> {
     throw new Error(gitCmd.stderr.toString());
   }
 
-  const tags = gitCmd.stdout.toString().trim().split("\n");
+  const output = gitCmd.stdout.toString().trim();
 
-  return new Set(tags);
+  return new Set(output ? output.split("\n") : []);
 }
 
 // used to create a single tag at a time for the current head only
