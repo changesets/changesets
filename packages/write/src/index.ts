@@ -30,16 +30,7 @@ export async function writeChangeset(
   options?: { format?: Config["format"] },
 ): Promise<string> {
   const changesetBase = path.resolve(rootDir, ".changeset");
-
-  // Worth understanding that the ID merely needs to be a unique hash to avoid git conflicts
-  // experimenting with human readable ids to make finding changesets easier
-  const changesetID = humanId({
-    separator: "-",
-    capitalize: false,
-  });
-
   const formatter = await getFormatter(options?.format ?? "auto", rootDir);
-  const newChangesetPath = path.resolve(changesetBase, `${changesetID}.md`);
 
   const packagesFrontmatter = Object.fromEntries(
     releases.map((release) => [release.name, release.type]),
@@ -63,11 +54,30 @@ ${frontmatterString}
 ${summary}
 `.trimStart();
 
-  await fs.mkdir(path.dirname(newChangesetPath), { recursive: true });
-  await fs.writeFile(newChangesetPath, changesetContents);
-  await formatter([newChangesetPath]);
+  await fs.mkdir(changesetBase, { recursive: true });
 
-  return changesetID;
+  let firstError: unknown;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    // Worth understanding that the ID merely needs to be a unique hash to avoid git conflicts
+    // experimenting with human readable ids to make finding changesets easier
+    const changesetID = humanId({ separator: "-", capitalize: false });
+    const newChangesetPath = path.resolve(changesetBase, `${changesetID}.md`);
+
+    try {
+      // oxlint-disable-next-line no-await-in-loop
+      await fs.writeFile(newChangesetPath, changesetContents, { flag: "wx" });
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+      firstError ??= err;
+      continue;
+    }
+
+    // oxlint-disable-next-line no-await-in-loop
+    await formatter([newChangesetPath]);
+    return changesetID;
+  }
+
+  throw firstError;
 }
 
 /** @deprecated Use named export `writeChangeset` instead */
