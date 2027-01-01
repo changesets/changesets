@@ -225,4 +225,49 @@ describe("simple project", () => {
       releases: [],
     });
   });
+
+  it("should keep an existing changeset when the generated id is taken", async () => {
+    const original = "---\npkg-a: minor\n---\n\nAdd a setting.\n";
+    const cwd = await testdir({ ".changeset/taken.md": original });
+    mockedHumanId.mockReturnValueOnce("taken").mockReturnValueOnce("fresh");
+    vi.mocked(format).mockResolvedValueOnce(true);
+
+    const id = await writeChangeset(
+      { summary: "Fix a typo.", releases: [{ name: "pkg-a", type: "patch" }] },
+      cwd,
+      { format: "prettier" },
+    );
+
+    const oldPath = path.join(cwd, ".changeset", "taken.md");
+    expect(await fs.readFile(oldPath, "utf8")).toBe(original);
+
+    const newPath = path.join(cwd, ".changeset", "fresh.md");
+    const contents = await fs.readFile(newPath, "utf8");
+    expect(id).toBe("fresh");
+    expect(parse(contents).summary).toBe("Fix a typo.");
+    expect(format).toHaveBeenCalledExactlyOnceWith([newPath], {
+      cwd,
+      formatter: "prettier",
+    });
+  });
+
+  it("should report the first collision if all three ids are taken", async () => {
+    const cwd = await testdir({
+      ".changeset/first.md": "",
+      ".changeset/second.md": "",
+      ".changeset/third.md": "",
+    });
+    mockedHumanId
+      .mockReturnValueOnce("first")
+      .mockReturnValueOnce("second")
+      .mockReturnValueOnce("third");
+
+    await expect(
+      writeChangeset({ summary: "", releases: [] }, cwd, { format: false }),
+    ).rejects.toMatchObject({
+      code: "EEXIST",
+      path: path.join(cwd, ".changeset", "first.md"),
+    });
+    expect(mockedHumanId).toHaveBeenCalledTimes(3);
+  });
 });
